@@ -197,7 +197,14 @@ html{scroll-behavior:smooth}
 .cdot{flex:1;height:8px;border-radius:99px;border:0;background:var(--line);padding:0;min-height:0}
 .cdot.done{background:var(--good)} .cdot.later{background:var(--warn)} .cdot.on{outline:3px solid var(--accent);outline-offset:1px}
 .cdot.sum{flex:0 0 22px;background:var(--sunk);border:2px solid var(--line)}
-.qcard{position:relative;padding:16px;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 22px rgba(0,0,0,.08);touch-action:pan-y;user-select:none;will-change:transform}
+.qcard{position:relative;display:flex;flex-direction:column;gap:6px;min-height:max(230px, calc(100dvh - 560px));padding:18px 16px 14px;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 22px rgba(0,0,0,.08);will-change:transform}
+.qcard .chint{margin-top:auto}
+.qcard .f label,.qcard .f .lab{font-size:23px;line-height:1.25;font-weight:700;color:var(--ink);margin-bottom:12px}
+.qcard .f .req{font-size:15px}
+.qcard .cnum{font-size:16px}
+.legend .lrow{font-size:18px;line-height:1.35}
+.legend .lsw{font-size:18px}
+.legend-h{font-size:17px;font-weight:700;margin:4px 0 0}
 .qcard.in-r{animation:cinr .3s ease} .qcard.in-l{animation:cinl .3s ease}
 @keyframes cinr{from{opacity:0;transform:translateX(60px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes cinl{from{opacity:0;transform:translateX(-60px) scale(.97)}to{opacity:1;transform:none}}
@@ -983,28 +990,26 @@ function renderCards(st, panel){
     panel.append(el("div",{class:"note",style:"margin:0 0 8px",text: left ? left+" still to answer. Tap one to open it." : "All answered. Tap one to change it, or go to the next step."}), list);
     return;
   }
-  const k = fs[S.pos], v = String(cur[k]??"").trim();
+  const k = fs[S.pos], v = String(cur[k]??"").trim(), single = F[k].type==="select", myPos = S.pos, myStep = step;
   const card = el("div",{class:"qcard"+(cardsAnim ? " in-"+cardsAnim : "")}, el("div",{class:"cnum",text:"Question "+(S.pos+1)+" of "+n}), fieldNode(k),
-    el("div",{class:"chint",text: v ? "Swipe right to lock it in, or left to come back later." : "Choose an answer, then swipe right."}));
+    el("div",{class:"chint",text: single ? "Tap an answer to go to the next question. Tap the bars above to go back and change one." : F[k].type==="multi" ? "Select all that apply, then tap Next." : "Fill it in, then tap Next."}));
   cardsAnim = "";
-  const go = dir => {   // dir 1 = lock in (right), -1 = later (left)
-    if (dir>0 && !String(cur[k]??"").trim() && F[k].req) { card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake"); return; }
-    if (dir>0) { S.locked.add(k); S.later.delete(k); } else { S.later.add(k); S.locked.delete(k); }
-    card.style.transition = "transform .28s ease, opacity .28s ease"; card.style.transform = "translateX("+(dir*120)+"%) rotate("+(dir*8)+"deg)"; card.style.opacity = "0";
-    try { navigator.vibrate && navigator.vibrate(dir>0?25:12); } catch(e) {}
-    setTimeout(() => { let p = S.pos+1; while (p<n && S.locked.has(fs[p]) && String(cur[fs[p]]??"").trim()) p++; S.pos = p; cardsAnim = dir>0 ? "r" : "l"; renderForm(); }, 260);
+  const nextOpen = () => { let p = S.pos+1; while (p<n && String(cur[fs[p]]??"").trim()) p++; return p; };   // the next question not answered yet, else the summary
+  const go = (dir, auto) => {   // 1 = answered, next; 0 = skip for now; -1 = previous
+    if (dir<0) { S.pos = Math.max(0, S.pos-1); cardsAnim = "l"; return renderForm(); }
+    const has = !!String(cur[k]??"").trim();
+    if (dir>0 && has) { S.locked.add(k); S.later.delete(k); } else { S.later.add(k); S.locked.delete(k); }
+    S.pos = has ? nextOpen() : S.pos+1; cardsAnim = "r";
+    if (auto) setTimeout(renderForm, 0); else renderForm();
   };
-  // swipe: drag the card sideways; buttons, inputs and lists still work as taps
-  let x0 = null, y0 = 0, dx = 0, drag = false;
-  card.addEventListener("pointerdown", e => { if (e.target.closest("input,textarea,select")) return; x0 = e.clientX; y0 = e.clientY; dx = 0; drag = false; });
-  card.addEventListener("pointermove", e => { if (x0===null) return; dx = e.clientX-x0; const dy = e.clientY-y0;
-    if (!drag && Math.abs(dx)>14 && Math.abs(dx)>Math.abs(dy)*1.3) { drag = true; card.setPointerCapture && card.setPointerCapture(e.pointerId); }
-    if (drag) { card.style.transition = "none"; card.style.transform = "translateX("+dx+"px) rotate("+(dx/30)+"deg)"; card.classList.toggle("toR", dx>60); card.classList.toggle("toL", dx<-60); } });
-  const end = () => { if (x0===null) return; x0 = null; if (!drag) return; drag = false; card.classList.remove("toR","toL");
-    if (dx>90) go(1); else if (dx<-90) go(-1); else { card.style.transition = "transform .2s ease"; card.style.transform = ""; } };
-  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
-  card.addEventListener("click", e => { if (Math.abs(dx)>14) { e.stopPropagation(); e.preventDefault(); } }, true);
-  panel.append(card, el("div",{class:"row2 cbtns"}, el("button",{type:"button",class:"btn",onclick:()=>go(-1)}, "‹ Later"), el("button",{type:"button",class:"btn primary",onclick:()=>go(1)}, "Lock in ›")));
+  // single-choice answers move on by themselves, after a short pause so the choice is seen
+  if (single) card.addEventListener("click", e => { if (!e.target.closest("button")) return;
+    setTimeout(() => { if (step!==myStep || S.pos!==myPos || !String(cur[k]??"").trim()) return; go(1, true); }, 320); });
+  const last = S.pos===n-1;
+  panel.append(card, el("div",{class:"row2 cbtns"},
+    el("button",{type:"button",class:"btn",disabled:S.pos===0,onclick:()=>go(-1)}, "‹ Previous"),
+    single ? el("button",{type:"button",class:"btn",onclick:()=>go(0)}, last ? "Skip, see all ›" : "Skip for now ›")
+           : el("button",{type:"button",class:"btn primary",onclick:()=>go(1)}, last ? "Done ›" : "Next ›")));
 }
 let cardsAnim = "";
 
@@ -1030,7 +1035,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-03-1422";
+const PACK_VERSION = "2026-12-03-1431";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1411,14 +1416,15 @@ function renderForm(){
   $("readbox").hidden = !(st.id==="photo" || st.id==="plate");
   if (st.f) {
     const panel = el("section",{class:"panel"}, el("h2",{text:st.h}), el("div",{class:"note",text:st.sub}));
-    if (st.legend) panel.append(el("div",{class:"legend"}, ...st.legend.map(([lv, a, b]) => el("div",{class:"lrow"}, el("span",{class:"lsw",style:"--c:var(--s"+lv+")",text:a}), el("span",{}, el("b",{text:b.split(" – ")[0]}), b.includes(" – ") ? " – "+b.split(" – ").slice(1).join(" – ") : "")))));
+    const legend = !st.legend ? null : el("div",{class:"legend"}, el("div",{class:"legend-h",text:"What the scores mean"}), ...st.legend.map(([lv, a, b]) => el("div",{class:"lrow"}, el("span",{class:"lsw",style:"--c:var(--s"+lv+")",text:a}), el("span",{}, el("b",{text:b.split(" – ")[0]}), b.includes(" – ") ? " – "+b.split(" – ").slice(1).join(" – ") : ""))));
+    if (legend && !st.cards) panel.append(legend);
     if (st.id==="plate" && cur.photos.length) { const strip = el("div",{class:"strip",style:"margin:0 0 14px"});
       cur.photos.forEach((p,i) => { const im = el("img",{alt:"Photo "+(i+1)+". Tap to zoom",onclick:()=>openZoom(p,i)}); Store.photoUrl(p).then(u => { if (u) im.src = u; }); strip.append(im); });
       panel.append(strip); }
     const dup = st.id==="plate" ? dupOf(cur) : null;
     if (st.id==="plate") panel.append(lkBanner());
     if (dup) panel.append(el("div",{class:"banner",style:"margin:0 0 14px",text:"Possible duplicate: asset "+dup.n+" ("+dup.name+") has the same "+dup.why+"."}));
-    if (st.cards && st.f.length>1) renderCards(st, panel); else panel.append(el("div",{class:"fields"}, st.f.map(fieldNode)));
+    if (st.cards && st.f.length>1) { renderCards(st, panel); if (legend) panel.append(legend); } else panel.append(el("div",{class:"fields"}, st.f.map(fieldNode)));
     if (st.box && st.box.f.length) panel.append(el("div",{class:"subbox"}, el("h3",{text:st.box.t}), el("div",{class:"note",text:st.box.note}), ...st.box.f.map(fieldNode)));
     form.append(panel);
   } else if (st.groups) {
@@ -2253,7 +2259,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "3 Dec 2026, build 4";
+const APP_VERSION = "3 Dec 2026, build 8";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
@@ -2391,6 +2397,14 @@ $("btn-help").onclick = openHelp;
 $("btn-back").onclick = leaveEdit;
 $("btn-prev").onclick = () => step===0 ? leaveEdit() : goStep(step-1);
 $("btn-next").onclick = () => step===STEPS.length-1 ? saveCur() : goStep(step+1);
+// Swipe the page sideways to move between steps: left = next step, right = previous step
+(() => { let t0 = null;
+  const skip = e => e.target.closest("input,textarea,select,.strip,.tree,.scrim,canvas,.noswipe") || $("view-edit").hidden || $("sheets").children.length;
+  document.addEventListener("touchstart", e => { t0 = (e.touches.length===1 && !skip(e)) ? {x:e.touches[0].clientX, y:e.touches[0].clientY, t:Date.now()} : null; }, {passive:true});
+  document.addEventListener("touchend", e => { if (!t0 || !cur) return; const c = e.changedTouches[0], dx = c.clientX-t0.x, dy = c.clientY-t0.y, dt = Date.now()-t0.t; t0 = null;
+    if (Math.abs(dx)<80 || Math.abs(dx)<Math.abs(dy)*1.8 || dt>800) return;
+    if (dx<0 && step<STEPS.length-1) goStep(step+1); else if (dx>0 && step>0) goStep(step-1); }, {passive:true});
+})();
 let qT; $("q").addEventListener("input", e => { clearTimeout(qT); qT = setTimeout(() => { query = e.target.value; renderList(); }, 150); });
 $("btn-save").onclick = saveCur; $("btn-delete").onclick = deleteCur;
 $("btn-cam").onclick = () => $("in-cam").click(); $("btn-gal").onclick = () => $("in-gal").click();
