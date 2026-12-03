@@ -199,6 +199,23 @@ html{scroll-behavior:smooth}
 .cdot.sum{flex:0 0 22px;background:var(--sunk);border:2px solid var(--line)}
 .qcard{position:relative;display:flex;flex-direction:column;gap:6px;min-height:max(230px, calc(100dvh - 560px));padding:18px 16px 14px;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 22px rgba(0,0,0,.08);will-change:transform}
 .qcard .chint{margin-top:auto}
+.mapplans{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0 6px}
+.mapplans .optb{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:52px;padding:4px 4px;text-align:center;font-size:15px}
+.mapplans .mpsub{font-size:11.5px;font-weight:500;opacity:.8;line-height:1.15}
+.mapmsg{margin:4px 0 8px;min-height:1.3em}
+.mapwrap{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#dfe5e9}
+.mapcv{display:block;width:100%;height:max(300px,min(64vh,calc(100dvh - 300px)));touch-action:none;cursor:grab}
+.mtools{display:flex;gap:4px;padding:5px;background:var(--surface);border-bottom:1px solid var(--line)}
+.mtool{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;min-height:48px;padding:4px 6px;border:1.5px solid transparent;border-radius:10px;background:var(--sunk);color:var(--ink);font:600 12px/1.1 inherit}
+.mtool.on{background:var(--accent);color:var(--accent-ink)}
+.mtool .mi{display:flex}
+.mapwrap.full{position:fixed;inset:0;z-index:80;border-radius:0;border:0;display:flex;flex-direction:column}
+.mapwrap.full .mapcv{flex:1;height:auto}
+body.mapfull{overflow:hidden}
+.mapchk{display:flex;gap:10px;align-items:center;margin:12px 0 4px;font-size:15px}
+.mapchk input{width:22px;height:22px}
+.linkbtn{background:none;border:0;padding:8px 0;color:var(--accent);font:600 15px inherit;text-decoration:underline}
+
 .qcard .f label,.qcard .f .lab{font-size:23px;line-height:1.25;font-weight:700;color:var(--ink);margin-bottom:12px}
 .qcard .f .req{font-size:15px}
 .qcard .cnum{font-size:16px}
@@ -461,7 +478,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -506,6 +523,7 @@ function defsFor(id){
   for (const st of STEP_LAYOUT) {
     if (st.rest) continue;
     if (st.id==="photo") { steps.push(Object.assign({}, st)); continue; }
+    if (st.map) { if (MAPS) steps.push(Object.assign({}, st)); continue; }
     const o = Object.assign({}, st, {f:fill(st)}); delete o.groups; delete o.tabs;
     if (st.box) { o.box = Object.assign({}, st.box, {f:fill(st.box)}); delete o.box.groups; delete o.box.tabs; if (!o.box.f.length) delete o.box; }
     steps.push(o);
@@ -514,7 +532,7 @@ function defsFor(id){
   if (restSt) { const groups = [];
     for (const k of order) if (!used.has(k)) { const t = Fm[k].group==="Other" ? "Other details" : Fm[k].group; let g = groups.find(g=>g.t===t); if (!g) groups.push(g = {t,f:[]}); g.f.push(k); }
     steps.push({id:restSt.id, t:restSt.t, h:restSt.h, sub:restSt.sub, groups}); }
-  const shown = steps.filter(st => st.id==="photo" || (st.f ? st.f.length || st.box : st.groups.length));
+  const shown = steps.filter(st => st.id==="photo" || st.map || (st.f ? st.f.length || st.box : st.groups.length));
   if (!shown.some(st=>st.id==="photo")) shown.unshift({id:"photo",t:"Photo"});
   return defCache[tpl.id] = {tpl, F:Fm, steps:shown, req:Object.keys(Fm).filter(k=>Fm[k].req)};
 }
@@ -1013,6 +1031,271 @@ function renderCards(st, panel){
 }
 let cardsAnim = "";
 
+/* ---------- AFM plans: the tentative spot of each asset ---------- */
+// The plans ship encrypted with the access code (maps/<plan>.tiles.bin for viewing, maps/<plan>.pdf.bin for the PDF export).
+// They are downloaded once after unlock and kept on the phone, so the map works offline.
+let MAPS = null, MV = null, MV_ARC = null;
+const Maps = {
+  key:null, salt:"", plans:{}, wait:{},
+  async keyFor(salt){ const h = Array.from(salt).join("."); if (this.key && this.salt===h) return this.key;
+    const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(cleanCode(savedCode())), "PBKDF2", false, ["deriveKey"]);
+    this.key = await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"}, km, {name:"AES-GCM",length:256}, false, ["decrypt"]); this.salt = h; return this.key; },
+  async file(id, kind){
+    const k = "map:"+id+":"+kind, have = await Store.getKV(k); if (have && have.v===MAPS.v) return have.b;
+    try { const r = await fetch("maps/"+id+"."+kind+".bin?v="+MAPS.v); if (!r.ok) throw 0;
+      const buf = new Uint8Array(await r.arrayBuffer()), key = await this.keyFor(buf.slice(0,16));
+      const b = await crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(16,28)}, key, buf.slice(28));
+      await Store.setKV(k, {v:MAPS.v, b}); return b;
+    } catch(e) { if (have) return have.b; throw e; } },
+  plan(id){ if (this.plans[id]) return Promise.resolve(this.plans[id]);
+    if (!this.wait[id]) this.wait[id] = this.file(id,"tiles").then(b => { const n = new DataView(b).getUint32(0), h = JSON.parse(new TextDecoder().decode(new Uint8Array(b,4,n)));
+      return this.plans[id] = {id, h, b, base:4+n, bmp:new Map(), pend:new Set()}; }).finally(() => { delete this.wait[id]; });
+    return this.wait[id]; },
+  async prefetch(){ if (!MAPS || !savedCode()) return; for (const p of MAPS.plans) { try { await this.file(p.id,"tiles"); await this.file(p.id,"pdf"); } catch(e) { return; } } }
+};
+function tileBmp(P, key, redraw){
+  const hit = P.bmp.get(key); if (hit) { P.bmp.delete(key); P.bmp.set(key, hit); return hit; }
+  const t = P.h.tiles[key]; if (!t) return null;   // blank paper
+  if (!P.pend.has(key)) { P.pend.add(key);
+    createImageBitmap(new Blob([new Uint8Array(P.b, P.base+t[0], t[1])],{type:"image/webp"})).then(bm => { P.pend.delete(key); P.bmp.set(key, bm);
+      for (const [k2, b2] of P.bmp) { if (P.bmp.size<=180) break; if (k2.startsWith("0/")) continue; b2.close && b2.close(); P.bmp.delete(k2); }
+      redraw(); }).catch(() => P.pend.delete(key)); }
+  return undefined;
+}
+const roomCode = v => { const m = String(v||"").toUpperCase().match(/\b([A-Z]{2,3})[\s.\-]*0*(\d{1,3})([A-Z]?)\b/); return m ? m[1]+m[2].padStart(3,"0")+m[3] : ""; };
+const roomSpot = v => { const c = roomCode(v), r = c && MAPS && MAPS.rooms[c]; return r ? {c, p:r[0], x:r[1], y:r[2]} : null; };
+const planForRoom = v => { const m = (roomCode(v) || String(v||"").toUpperCase().trim()).match(/^[A-Z]+/); return (m && MAPS && MAPS.prefix[m[0]]) || ""; };
+const hasMarks = r => !!(r && r.loc && r.loc.m && r.loc.m.length);
+const locCentre = loc => { const pin = loc.m.find(m => m.t==="pin"); if (pin) return [pin.x, pin.y];
+  let a = 1/0, b = 1/0, c = -1/0, d = -1/0; for (const m of loc.m) for (const [x,y] of m.pts||[]) { a = Math.min(a,x); b = Math.min(b,y); c = Math.max(c,x); d = Math.max(d,y); }
+  return isFinite(a) ? [(a+c)/2, (b+d)/2] : null; };
+const planName = id => { const p = MAPS && MAPS.plans.find(p => p.id===id); return p ? p.short : id; };
+// Marks of assets that were deleted after export stay here, so the next batch draws on top of them (kept in backups too)
+const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", name:r.name||"", ics:r.icsCode||"", icsName:r.icsName||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
+async function arcGet(){ if (!MV_ARC) MV_ARC = (await Store.getKV("marksArc")) || []; return MV_ARC; }
+async function arcMerge(list){ const a = (await arcGet()).slice(); let n = 0;
+  for (const e of list) { if (!e || !e.key || !e.loc || !e.loc.m || !e.loc.m.length) continue; const i = a.findIndex(x => x.key===e.key);
+    if (i<0) { a.push(e); n++; } else if (String(e.at||"") >= String(a[i].at||"")) a[i] = e; }
+  MV_ARC = a; await Store.setKV("marksArc", a); return n; }
+const arcAdd = list => arcMerge(list.filter(hasMarks).map(arcEntry)).catch(() => 0);
+
+function renderMap(form){
+  const st = STEPS[step], panel = el("section",{class:"panel"}, el("h2",{text:st.h||"Where is it on the AFM plan?"}), el("div",{class:"note",text:st.sub||""}));
+  form.append(panel);
+  if (!MAPS) return panel.append(el("p",{text:"There are no plans in this app."}));
+  // a pin from the room number, until the person places their own
+  let msg = "";
+  const spot = roomSpot(cur.roomNo), onlyAuto = hasMarks(cur) && cur.loc.m.every(m => m.auto);
+  if (spot && (!hasMarks(cur) || (onlyAuto && (cur.loc.p!==spot.p || cur.loc.m[0].x!==spot.x || cur.loc.m[0].y!==spot.y)))) {
+    cur.loc = {p:spot.p, m:[{t:"pin",x:spot.x,y:spot.y,auto:1}]}; dirty = true; }
+  if (hasMarks(cur) && cur.loc.m.every(m => m.auto)) msg = "Pinned at room "+(spot ? spot.c : cur.roomNo)+" from the room number. To move it, tap Pin and tap the plan.";
+  else if (!hasMarks(cur)) msg = cur.roomNo && planForRoom(cur.roomNo) ? "Room "+cur.roomNo+" was not found on the plan. Zoom in to find it, then tap Pin and tap the spot." : "Pick the plan, then tap Pin and tap where the asset is. Or tap Draw to circle it.";
+  const planId = (hasMarks(cur) && cur.loc.p) || planForRoom(cur.roomNo) || (MV && MV.p) || MAPS.plans[0].id;
+  const keep = MV && MV.key===cur.key;
+  const mv = MV = keep ? MV : {key:cur.key, tool:"move", others:true, k:0};
+  if (!keep || !mv.p) mv.p = planId;
+  if (keep && mv.lastPlan && mv.lastPlan!==mv.p) mv.k = 0;
+
+  const plans = el("div",{class:"opts mapplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"optb"+(p.id===mv.p?" on":""),onclick:()=>{ mv.p = p.id; mv.k = 0; renderForm(); }}, el("b",{text:p.short}), el("span",{class:"mpsub",text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")}))));
+  const status = el("div",{class:"note mapmsg",role:"status",text:msg});
+  const tbtn = (id, label, icon) => el("button",{type:"button",class:"mtool"+(mv.tool===id?" on":""),"aria-pressed":mv.tool===id?"true":"false",onclick:()=>{ mv.tool = id; wrap.querySelectorAll(".mtool").forEach(b => { const on = b.dataset.t===id; b.classList.toggle("on",on); b.setAttribute("aria-pressed",on?"true":"false"); }); cv.style.cursor = id==="move" ? "grab" : "crosshair"; },"data-t":id}, icon, el("span",{text:label}));
+  const ico = d => { const s = document.createElement("span"); s.className = "mi"; s.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'; return s; };
+  const cv = el("canvas",{class:"mapcv","aria-label":"AFM plan "+planName(mv.p)+". Pinch to zoom, drag to move."});
+  const full = el("button",{type:"button",class:"mtool",title:"Full screen",onclick:()=>{ wrap.classList.toggle("full"); document.body.classList.toggle("mapfull", wrap.classList.contains("full")); full.lastChild.textContent = wrap.classList.contains("full") ? "Close" : "Full"; }}, ico('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), el("span",{text:"Full"}));
+  const tools = el("div",{class:"mtools"},
+    tbtn("move","Move",ico('<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>')),
+    tbtn("pin","Pin",ico('<path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>')),
+    tbtn("draw","Draw",ico('<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/>')),
+    el("button",{type:"button",class:"mtool",onclick:()=>{ if (!hasMarks(cur)) return; cur.loc.m.pop(); changed("Last mark removed."); }}, ico('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), el("span",{text:"Undo"})),
+    el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
+    full);
+  const wrap = el("div",{class:"mapwrap"}, tools, cv);
+  const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",style:"flex:1"});
+  const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans."); if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y); flash = [s.x, s.y, Date.now()]; draw(); };
+  room.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); goRoom(); } });
+  const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
+  const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
+  imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { const n = await importMarks(f); toast(n ? n+" earlier mark(s) added to the plans." : "No new marks in that file."); draw(); } catch(e) { toast("That file has no marks from this app."); } };
+  panel.append(plans, status, wrap,
+    el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")),
+    el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
+    el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Add marks from an earlier plan PDF"), imp);
+
+  const ctx = cv.getContext("2d"); let P = null, raf = 0, flash = null, cw = 0, ch = 0, dpr = 1;
+  const W = () => (P ? P.h.w : 2384), H = () => (P ? P.h.h : 3370);
+  const fitK = () => Math.min(cw/W(), ch/H());
+  const clampView = () => { if (!P || !cw) return; const kmin = fitK()*0.9, kmax = Math.max(8, kmin*40); mv.k = Math.min(kmax, Math.max(kmin, mv.k));
+    const pw = W()*mv.k, ph = H()*mv.k, m = 60;
+    mv.tx = pw<cw ? (cw-pw)/2 : Math.min(m, Math.max(cw-pw-m, mv.tx)); mv.ty = ph<ch ? (ch-ph)/2 : Math.min(m, Math.max(ch-ph-m, mv.ty)); };
+  const focusOn = (x, y, k) => { mv.k = k || Math.max(mv.k, fitK()*6); mv.tx = cw/2 - x*W()*mv.k; mv.ty = ch/2 - y*H()*mv.k; clampView(); draw(); };
+  const toWorld = (sx, sy) => [(sx-mv.tx)/mv.k/W(), (sy-mv.ty)/mv.k/H()];
+  const changed = text => { dirty = true; if (text) status.textContent = text; else status.textContent = hasMarks(cur) ? (cur.loc.m.length===1 ? "1 mark" : cur.loc.m.length+" marks")+" on "+planName(cur.loc.p)+". Tentative spot only." : "No marks yet."; renderStepper(); draw(); };
+  const others2 = () => { if (!mv.others) return [];
+    const live = records.filter(r => r.key!==cur.key && hasMarks(r) && r.loc.p===mv.p).map(r => ({e:arcEntry(r), c:"#2b6fd6"}));
+    const keys = new Set(records.map(r => r.key));
+    const arc = (MV_ARC||[]).filter(a => !keys.has(a.key) && a.loc && a.loc.p===mv.p).map(a => ({e:a, c:"#7b8794", old:true}));
+    return arc.concat(live); };
+  const draw = () => { if (raf) return; raf = requestAnimationFrame(paint); };
+  function paint(){ raf = 0; if (!cw) return;
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle = "#dfe5e9"; ctx.fillRect(0,0,cw,ch);
+    if (!P) return;
+    ctx.fillStyle = "#fff"; ctx.fillRect(mv.tx, mv.ty, W()*mv.k, H()*mv.k);
+    const levels = P.h.levels, need = W()*mv.k*dpr; let L = levels.findIndex(l => l.w>=need); if (L<0) L = levels.length-1;
+    const x0 = -mv.tx/mv.k, y0 = -mv.ty/mv.k, x1 = (cw-mv.tx)/mv.k, y1 = (ch-mv.ty)/mv.k;
+    const layer = (li, onlyReady) => { const lv = levels[li], s = W()/lv.w, ts = 512*s;
+      for (let r = Math.max(0, Math.floor(y0/ts)); r < Math.min(lv.rows, Math.ceil(y1/ts)); r++)
+        for (let c = Math.max(0, Math.floor(x0/ts)); c < Math.min(lv.cols, Math.ceil(x1/ts)); c++) {
+          const bm = tileBmp(P, li+"/"+c+"/"+r, draw); if (!bm) continue;
+          ctx.drawImage(bm, mv.tx + c*ts*mv.k, mv.ty + r*ts*mv.k, bm.width*s*mv.k + 0.5, bm.height*s*mv.k + 0.5); } };
+    ctx.imageSmoothingQuality = "high";
+    layer(0); if (L>0) { if (L>1) layer(L-1); layer(L); }
+    for (const o of others2()) marks(o.e.loc, o.c, o.old ? 0.55 : 0.8, o.e.id || o.e.serial || o.e.name, false);
+    if (hasMarks(cur) && cur.loc.p===mv.p) marks(cur.loc, "#e0383e", 1, cur.id || "This asset", true);
+    if (stroke && stroke.length>1) { ctx.strokeStyle = "#e0383e"; ctx.lineWidth = 3; ctx.beginPath(); stroke.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); }
+    if (flash && Date.now()-flash[2] < 2500) { const sx = mv.tx+flash[0]*W()*mv.k, sy = mv.ty+flash[1]*H()*mv.k, t = (Date.now()-flash[2])/2500;
+      ctx.strokeStyle = "rgba(255,170,0,"+(1-t)+")"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, 14+30*t, 0, 7); ctx.stroke(); draw(); }
+  }
+  function marks(loc, col, alpha, label, mine){
+    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const S = ([x,y]) => [mv.tx+x*W()*mv.k, mv.ty+y*H()*mv.k];
+    for (const m of loc.m) {
+      if (m.t==="path" && m.pts && m.pts.length>1) { ctx.lineWidth = mine ? 3 : 2.2; ctx.setLineDash(mine ? [] : [6,4]); ctx.beginPath(); m.pts.forEach((p,i) => { const [sx,sy] = S(p); i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); ctx.setLineDash([]); }
+      else if (m.t==="pin") { const [sx,sy] = S([m.x,m.y]), r = mine ? 9 : 7;
+        ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(sx-r*0.75, sy-r*1.6); ctx.arc(sx, sy-r*2, r, Math.PI*0.8, Math.PI*0.2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(sx, sy-r*2, r*0.38, 0, 7); ctx.fill(); ctx.fillStyle = col;
+        if (m.auto) { ctx.setLineDash([4,3]); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 16, 0, 7); ctx.stroke(); ctx.setLineDash([]); } } }
+    const c = locCentre(loc); if (c && label && (mine || mv.k > fitK()*2.5)) { const [sx,sy] = S(c); ctx.font = (mine ? "700 13px " : "600 11px ")+"'Public Sans',system-ui,sans-serif";
+      const t = String(label).slice(0,24), w = ctx.measureText(t).width; ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.fillRect(sx+12, sy-8, w+8, 17); ctx.fillStyle = col; ctx.fillText(t, sx+16, sy+5); }
+    ctx.restore(); }
+
+  // gestures: one finger moves (or pins, or draws), two fingers pinch to zoom
+  const pts = new Map(); let g = null, stroke = null, lastTap = 0;
+  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (pts.size===1) { g = {x:e.offsetX, y:e.offsetY, tx:mv.tx, ty:mv.ty, t:Date.now(), moved:0}; stroke = mv.tool==="draw" ? [toWorld(e.offsetX, e.offsetY)] : null; }
+    else if (pts.size===2) { stroke = null; const [a,b] = [...pts.values()]; g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx:(a[0]+b[0])/2, my:(a[1]+b[1])/2, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
+    draw(); });
+  cv.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (g.pinch && pts.size>=2) { const [a,b] = [...pts.values()], d = Math.hypot(a[0]-b[0],a[1]-b[1]), mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
+      mv.k = g.k*d/g.d; const wx = (g.mx-g.tx)/g.k, wy = (g.my-g.ty)/g.k; mv.tx = mx - wx*mv.k; mv.ty = my - wy*mv.k; clampView(); return draw(); }
+    const dx = e.offsetX-g.x, dy = e.offsetY-g.y; g.moved = Math.max(g.moved, Math.hypot(dx,dy));
+    if (stroke) { const p = toWorld(e.offsetX, e.offsetY), q = stroke[stroke.length-1]; if (Math.hypot((p[0]-q[0])*W()*mv.k, (p[1]-q[1])*H()*mv.k) > 3) stroke.push(p); return draw(); }
+    if (mv.tool!=="pin" || g.moved>10) { mv.tx = g.tx+dx; mv.ty = g.ty+dy; clampView(); draw(); } });
+  const up = async e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size) { if (g && g.pinch) g = null; return; }
+    const G = g; g = null; if (!G || G.pinch) { stroke = null; return draw(); }
+    const tap = G.moved<10 && Date.now()-G.t<600;
+    if (stroke) { const s = stroke; stroke = null; if (s.length>2) await addMark({t:"path", pts:s.map(([x,y]) => [+x.toFixed(5), +y.toFixed(5)])}); return draw(); }
+    if (mv.tool==="pin" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return; await addMark({t:"pin", x:+x.toFixed(5), y:+y.toFixed(5)}); return; }
+    if (mv.tool==="move" && tap) { if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", e => { pts.delete(e.pointerId); g = null; stroke = null; draw(); });
+  cv.addEventListener("wheel", e => { e.preventDefault(); const k = mv.k*Math.exp(-e.deltaY*0.0015), wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*mv.k; mv.ty = e.offsetY-wy*mv.k; clampView(); draw(); }, {passive:false});
+  async function addMark(m){
+    if (hasMarks(cur) && cur.loc.p!==mv.p && !cur.loc.m.every(x => x.auto)) {
+      if (!(await confirmSheet("Move this asset to "+planName(mv.p)+"?","Its marks on "+planName(cur.loc.p)+" will be removed.","Move it",false))) return; cur.loc = {p:mv.p, m:[]}; }
+    if (!hasMarks(cur) || cur.loc.p!==mv.p) cur.loc = {p:mv.p, m:[]};
+    if (m.t==="pin") cur.loc.m = cur.loc.m.filter(x => x.t!=="pin");   // one pin per asset; drawings add up
+    else cur.loc.m = cur.loc.m.filter(x => !x.auto);
+    cur.loc.m.push(m); changed(); try { navigator.vibrate && navigator.vibrate(15); } catch(e) {}
+  }
+  const size = () => { const r = cv.getBoundingClientRect(); if (!r.width) return; dpr = Math.min(3, window.devicePixelRatio||1); const was = cw;
+    cw = r.width; ch = r.height; cv.width = Math.round(cw*dpr); cv.height = Math.round(ch*dpr);
+    if (was && mv.k) { mv.tx += (cw-was)/2; } clampView(); draw(); };
+  new ResizeObserver(size).observe(cv);
+  arcGet().then(draw, () => {});
+  if (!msg) status.textContent = hasMarks(cur) ? (cur.loc.m.length===1 ? "1 mark" : cur.loc.m.length+" marks")+" on "+planName(cur.loc.p)+". Tentative spot only." : "";
+  Maps.plan(mv.p).then(p => { if (MV!==mv || !cv.isConnected) return; P = p; mv.lastPlan = mv.p; const first = !mv.k; size();
+    if (first) { mv.k = fitK(); clampView(); const f = mv.focus || (hasMarks(cur) && cur.loc.p===mv.p ? locCentre(cur.loc) : null); mv.focus = null; if (f) focusOn(f[0], f[1], fitK()*5); }
+    draw(); }).catch(() => { status.textContent = "This plan has not downloaded yet. Connect to the internet once with the app open, then come back to this step."; });
+}
+
+/* PDF of each plan with the assets on it: a symbol, number, Asset ID and short dRofus name at each spot,
+   the drawn lines, a pop-up note per asset (Asset ID, serial, dRofus item, room), a schedule page, and the marks
+   kept in the file's properties so a later batch can be drawn on top of them. */
+const loadPdfLib = async () => { if (typeof PDFLib==="undefined") await loadScript("lib/pdf-lib.min.js"); };
+const pdfSafe = s => String(s||"").replace(/[‐-―]/g,"-").replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[^\x20-\x7E\xA0-\xFF\n]/g,"");
+const pdfShort = (s, n) => { s = pdfSafe(s); return s.length>n ? s.slice(0,n-2).trim()+".." : s; };
+function artPaths(name){
+  const doc = new DOMParser().parseFromString(artFor(name).replace('class="art" ',''), "image/svg+xml"), out = [];
+  for (const n of doc.documentElement.querySelectorAll("*")) { const a = k => parseFloat(n.getAttribute(k)||0);
+    if (n.tagName==="path") out.push(n.getAttribute("d"));
+    else if (n.tagName==="circle") { const r = a("r"); out.push("M"+(a("cx")-r)+" "+a("cy")+" a"+r+" "+r+" 0 1 0 "+(2*r)+" 0 a"+r+" "+r+" 0 1 0 "+(-2*r)+" 0"); }
+    else if (n.tagName==="ellipse") { const rx = a("rx"), ry = a("ry"); out.push("M"+(a("cx")-rx)+" "+a("cy")+" a"+rx+" "+ry+" 0 1 0 "+(2*rx)+" 0 a"+rx+" "+ry+" 0 1 0 "+(-2*rx)+" 0"); }
+    else if (n.tagName==="rect") { const x = a("x"), y = a("y"), w = a("width"), h = a("height"); out.push("M"+x+" "+y+"h"+w+"v"+h+"h"+(-w)+"z"); }
+    else if (n.tagName==="line") out.push("M"+a("x1")+" "+a("y1")+"L"+a("x2")+" "+a("y2"));
+    else if (n.tagName==="polyline" || n.tagName==="polygon") out.push("M"+n.getAttribute("points").trim().replace(/\s+/g," ")+(n.tagName==="polygon"?"z":"")); }
+  return out;
+}
+async function planPdfs(){
+  if (!MAPS) return [];
+  await loadPdfLib(); const {PDFDocument, rgb, StandardFonts, PDFName, PDFHexString} = PDFLib;
+  const COL = {ipu:rgb(0.11,0.38,0.78), emd:rgb(0.8,0.13,0.15), mat:rgb(0.55,0.2,0.66)}, OLD = rgb(0.5,0.54,0.58);
+  const keys = new Set(records.map(r => r.key)), items = [];
+  records.forEach((r,i) => { let loc = hasMarks(r) ? r.loc : null, room = false;
+    if (!loc) { const s = roomSpot(r.roomNo); if (s) { loc = {p:s.p, m:[{t:"pin",x:s.x,y:s.y,auto:1}]}; room = true; } }
+    if (loc) items.push({e:arcEntry(Object.assign({}, r, {loc})), n:String(i+1).padStart(3,"0"), live:true, room}); });
+  (await arcGet()).filter(a => !keys.has(a.key) && a.loc && a.loc.m && a.loc.m.length).forEach((a,i) => items.push({e:a, n:"E"+(i+1), live:false}));
+  const out = [];
+  for (const p of MAPS.plans) {
+    const on = items.filter(it => it.e.loc.p===p.id); if (!on.length) continue;
+    const doc = await PDFDocument.load(await Maps.file(p.id,"pdf")), page = doc.getPage(0), {width:PW, height:PH} = page.getSize();
+    const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const spots = {};
+    for (const it of on) { const e = it.e, col = it.live ? (COL[e.tpl] || COL.ipu) : OLD;
+      for (const m of e.loc.m) if (m.t==="path" && m.pts && m.pts.length>1)
+        page.drawSvgPath("M"+m.pts.map(([x,y]) => (x*PW).toFixed(1)+" "+(y*PH).toFixed(1)).join(" L"), {x:0, y:PH, borderColor:col, borderWidth:it.live ? 1.6 : 1.1, borderOpacity:it.live ? 1 : 0.7}),
+        page.drawText(pdfSafe(it.n), {x:m.pts[0][0]*PW+2, y:PH-m.pts[0][1]*PH+2, size:5, font:bold, color:col});
+      const c = locCentre(e.loc); if (!c) continue;
+      const sk = Math.round(c[0]*400)+"_"+Math.round(c[1]*400), j = spots[sk] = (spots[sk]||0)+1;   // several assets in one spot sit side by side
+      const px = c[0]*PW + ((j-1)%3)*46, py = PH - c[1]*PH - Math.floor((j-1)/3)*22;
+      page.drawCircle({x:px, y:py, size:8.5, color:rgb(1,1,1), borderColor:col, borderWidth:1.1, opacity:0.95});
+      for (const d of artPaths(e.icsName || e.name)) page.drawSvgPath(d, {x:px-6, y:py+6, scale:12/48, borderColor:col, borderWidth:2});
+      const l1 = pdfSafe(it.n+"  "+(e.id || e.serial || "no ID")), l2 = pdfShort([e.ics, e.icsName || e.name].filter(Boolean).join(" "), 40);
+      const w = Math.max(bold.widthOfTextAtSize(l1, 5.5), font.widthOfTextAtSize(l2, 4));
+      page.drawRectangle({x:px+10, y:py-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
+      page.drawText(l1, {x:px+11.5, y:py+1, size:5.5, font:bold, color:col}); page.drawText(l2, {x:px+11.5, y:py-5, size:4, font, color:rgb(0.12,0.12,0.12)});
+      const note = pdfSafe(["Asset ID: "+(e.id||"-"), "Serial: "+(e.serial||"-"), "dRofus item: "+([e.ics, e.icsName].filter(Boolean).join(" ")||"-"), "Asset name: "+(e.name||"-"), "Room: "+(e.room||"-"),
+        it.room ? "Placed at the room number (no mark drawn)" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
+      const a = doc.context.obj({Type:"Annot", Subtype:"Circle", Rect:[px-9, py-9, px+9, py+9], Contents:PDFHexString.fromText(note), T:PDFHexString.fromText(pdfSafe(e.id || e.serial || "Asset")), NM:PDFHexString.fromText(e.key), C:[col.red, col.green, col.blue], BS:{W:0}, F:4});
+      page.node.addAnnot(doc.context.register(a)); }
+    // schedule
+    let sp = null, y = 0; const rows = on.slice().sort((a,b) => (a.live===b.live ? 0 : a.live ? -1 : 1));
+    const head = () => { sp = doc.addPage([1191, 842]); y = 790;
+      sp.drawText(pdfSafe(TEXT.appName+" - "+p.t), {x:40, y, size:16, font:bold}); y -= 18;
+      sp.drawText(pdfSafe("Tentative item locations, "+today()+". "+on.filter(i=>i.live).length+" assets in this batch"+(on.some(i=>!i.live) ? ", "+on.filter(i=>!i.live).length+" from earlier batches (grey)" : "")+". Plan: "+p.short+"."), {x:40, y, size:9, font}); y -= 24;
+      const hd = ["No.","Asset ID","Serial","dRofus item","Asset name","Room","Unit"], xs = [40,80,180,290,640,960,1050];
+      hd.forEach((h,i) => sp.drawText(h, {x:xs[i], y, size:8.5, font:bold})); y -= 4; sp.drawLine({start:{x:40,y}, end:{x:1150,y}, thickness:0.6}); y -= 12; return xs; };
+    let xs = head();
+    for (const it of rows) { if (y<40) xs = head(); const e = it.e, col = it.live ? (COL[e.tpl] || COL.ipu) : OLD;
+      const t = PACK.templates.find(t => t.id===e.tpl);
+      [it.n, e.id||"-", e.serial||"-", pdfShort([e.ics, e.icsName].filter(Boolean).join(" ")||"-", 62), pdfShort(e.name||"-", 56), pdfShort(e.room||"-", 16), pdfShort(t ? t.title : "", 20)]
+        .forEach((v,i) => sp.drawText(pdfSafe(v), {x:xs[i], y, size:8, font:i<2 ? bold : font, color:i<2 ? col : rgb(0.1,0.1,0.1)}));
+      y -= 13; }
+    doc.setTitle(pdfSafe(TEXT.appName+" - "+p.short+" - item locations")); doc.setSubject("Tentative FF&E and equipment locations on the AFM plan");
+    doc.setKeywords(on.map(it => pdfSafe(it.e.id || it.e.serial)).filter(Boolean)); doc.setCreator(pdfSafe(TEXT.appName)); doc.setModificationDate(new Date());
+    doc.getInfoDict().set(PDFName.of("FFEMarks"), PDFHexString.fromText(JSON.stringify(on.map(it => it.e))));
+    out.push({name:"AFM "+p.short+" - item locations "+today()+".pdf", bytes:await doc.save(), n:on.length});
+  }
+  return out;
+}
+async function importMarks(file){
+  let list = [];
+  if (/\.pdf$/i.test(file.name) || file.type==="application/pdf") { await loadPdfLib();
+    const doc = await PDFLib.PDFDocument.load(await file.arrayBuffer(), {updateMetadata:false}), v = doc.getInfoDict().lookup(PDFLib.PDFName.of("FFEMarks"));
+    if (!v) throw 0; list = JSON.parse(v.decodeText()); }
+  else { const j = JSON.parse(await file.text()); list = j.marks || j; }
+  if (!Array.isArray(list)) throw 0;
+  const keys = new Set(records.map(r => r.key)); return arcMerge(list.filter(e => e && !keys.has(e.key)));
+}
+async function savePlans(btn, status){
+  const label = btn.textContent; btn.disabled = true; status.textContent = "Drawing the plans…";
+  try { const files = await planPdfs(); if (!files.length) { status.textContent = "No asset has a spot on a plan yet. Add one on the Map step, or fill in the room number."; return; }
+    if (files.length===1) await saveFile(files[0].name, new Blob([files[0].bytes],{type:"application/pdf"}));
+    else { const zip = new JSZip(); for (const f of files) zip.file(f.name, f.bytes); await saveFile("AFM plans - item locations "+today()+".zip", await zip.generateAsync({type:"blob",mimeType:"application/zip"})); }
+    status.textContent = "Saved on this phone (usually Downloads): "+files.map(f => f.name.replace(/ - item locations.*/,"")+" ("+f.n+")").join(", ")+". Tap an asset's symbol in a PDF reader to see its details.";
+  } catch(e) { status.textContent = "The plans could not be made. Open the Map step once with internet, then try again."; }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+
+
 /* ---------- tiny helpers ---------- */
 const $ = id => document.getElementById(id);
 const el = (tag, attrs={}, ...kids) => {
@@ -1035,7 +1318,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-03-1431";
+const PACK_VERSION = "2026-12-03-1619";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1189,7 +1472,7 @@ async function deletePicked(){
   const nPhotos = list.reduce((a,r)=>a+(r.photos||[]).length,0), one = list.length===1;
   const name = one ? (list[0].name || [list[0].make,list[0].model].filter(Boolean).join(" ") || "This asset") : list.length+" assets";
   if (!(await confirmSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : "")+" will be removed from this phone for good. Do this only after the export is safely on your PC.", "Delete", true))) return;
-  const left = [];
+  await arcAdd(list); const left = [];
   for (const r of list) { try { await Store.del(r.key); for (const p of r.photos||[]) Store.delPhoto(p); } catch(e) { left.push(r.key); } }
   records = records.filter(r => !picked.has(r.key) || left.includes(r.key));
   picked.clear(); selecting = false; renderList();
@@ -1275,7 +1558,7 @@ function renderTplPick(){
     renderTplPick(); renderForm(); autoClass(); if (cur.make || cur.model) queueSugg(); }}));
 }
 function stepState(i){
-  const st = STEPS[i]; if (st.id==="photo") return cur.photos.length ? "done" : "";
+  const st = STEPS[i]; if (st.id==="photo") return cur.photos.length ? "done" : ""; if (st.map) return hasMarks(cur) ? "done" : "";
   const fs = st.f ? st.f.concat(st.box ? st.box.f : []) : st.groups.flatMap(g=>g.f);
   if (fs.some(k => F[k].req && !String(cur[k]||"").trim())) return "need";
   return fs.some(k => String(cur[k]||"").trim()) ? "done" : "";
@@ -1427,6 +1710,7 @@ function renderForm(){
     if (st.cards && st.f.length>1) { renderCards(st, panel); if (legend) panel.append(legend); } else panel.append(el("div",{class:"fields"}, st.f.map(fieldNode)));
     if (st.box && st.box.f.length) panel.append(el("div",{class:"subbox"}, el("h3",{text:st.box.t}), el("div",{class:"note",text:st.box.note}), ...st.box.f.map(fieldNode)));
     form.append(panel);
+  } else if (st.map) { renderMap(form);
   } else if (st.groups) {
     const panel = el("section",{class:"panel"}, el("h2",{text:st.h}), el("div",{class:"note",text:st.sub}));
     st.groups.forEach((g,i) => panel.append(i===0 && st.groups.length===1 ? el("div",{class:"fields"}, g.f.map(fieldNode)) : el("div",{class:"subbox"}, el("h3",{text:g.t}), ...g.f.map(fieldNode))));
@@ -2144,7 +2428,7 @@ async function leaveEdit(){
 }
 async function deleteCur(){
   if (!(await confirmSheet("Delete this asset?","The asset and its photos are removed for good.","Delete",true))) return;
-  try { await Store.del(cur.key); } catch(e) { return toast("Could not delete. Check your connection and try again."); }
+  await arcAdd([cur]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete. Check your connection and try again."); }
   (cur.photos||[]).concat(cur._removed||[]).forEach(p=>Store.delPhoto(p));
   records = records.filter(r=>r.key!==cur.key); cur = null; renderList(); show("list"); toast("Asset deleted.");
 }
@@ -2225,6 +2509,7 @@ async function doExport(kind, btn, status){
       const total = records.reduce((n,r)=>n+(r.photos||[]).length,0); let done = 0;
       for (let i=0;i<records.length;i++) { const names = photoNames(records[i],i);
         for (let n=0;n<names.length;n++) { status.textContent = "Collecting photo "+(++done)+" of "+total+"…"; const b = await Store.photoBlob(records[i].photos[n]); if (b) zip.file(top+names[n], b); else lost++; } }
+      status.textContent = "Drawing the AFM plans…"; try { for (const f of await planPdfs()) zip.file(top+"AFM plans/"+f.name, f.bytes); } catch(e) {}
       status.textContent = "Packing…";
       blob = await zip.generateAsync({type:"blob",compression:"STORE",mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - with photos - NOT the upload file.zip";
     }
@@ -2250,16 +2535,18 @@ function openExport(){
     b1.onclick = () => doExport("zip", b1, status); b2.onclick = () => doExport("xlsx", b2, status);
     body.append(
       el("div",{class:"opt"}, el("h3",{text:"Excel and photos"}), el("p",{text:records.length+(records.length===1?" asset":" assets")+" and "+nPhotos+(nPhotos===1?" photo":" photos")+", in one ZIP file:"}),
-        el("pre",{class:"tree",text:usedTemplates().map(t=>"├─ "+t.title+" (Excel)\n").join("")+"└─ Photos/\n   ├─ 001 <asset name> - <space ID>/\n   └─ …"}), b1),
+        el("pre",{class:"tree",text:usedTemplates().map(t=>"├─ "+t.title+" (Excel)\n").join("")+(MAPS ? "├─ AFM plans/ (PDF, item locations)\n" : "")+"└─ Photos/\n   ├─ 001 <asset name> - <space ID>/\n   └─ …"}), b1),
+      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF with the assets marked: symbol, number, Asset ID and short dRofus name. Assets with no mark go at their room. Earlier batches show in grey."}),
+        (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per asset category, in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
       el("div",{class:"opt"}, el("h3",{text:"Clear the list"}), el("p",{text:"Once the file is safely on your PC, remove these assets and photos from this phone to start the next batch."}),
         el("button",{type:"button",class:"btn danger block",text:"Delete all "+records.length+" assets",onclick:async()=>{ close(); if (!(await confirmSheet("Delete all assets?","All "+records.length+" assets and their photos are removed for good. Do this only after the export is saved.","Delete all",true))) return;
-          const left = []; for (const r of records) { try { await Store.del(r.key); (r.photos||[]).forEach(p=>Store.delPhoto(p)); } catch(e) { left.push(r); } }
+          await arcAdd(records); const left = []; for (const r of records) { try { await Store.del(r.key); (r.photos||[]).forEach(p=>Store.delPhoto(p)); } catch(e) { left.push(r); } }
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "3 Dec 2026, build 8";
+const APP_VERSION = "3 Dec 2026, build 10";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
@@ -2325,7 +2612,7 @@ async function doBackup(btn, status){
       for (const p of r.photos||[]) { if (status) status.textContent = "Adding photo "+(++n)+" of "+total+"…";
         const b = await Store.photoBlob(p); if (!b) { lost++; continue; } const name = "photos/"+c.key+"_"+c.photoFiles.length+".jpg"; zip.file(name, b); c.photoFiles.push(name); }
       delete c.photos; recs.push(c); }
-    zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, made:stamp, records:recs}));
+    zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, made:stamp, records:recs, marks:await arcGet().catch(()=>[])}));
     if (status) status.textContent = "Packing…";
     const blob = await zip.generateAsync({type:"blob",compression:"STORE",mimeType:"application/zip"});
     const name = winSafe(TEXT.appName,60)+" - backup "+today()+" "+new Date().toTimeString().slice(0,5).replace(":","")+".zip";
@@ -2340,6 +2627,7 @@ async function doRestore(file, status){
   try {
     const zip = await JSZip.loadAsync(file), j = zip.file("backup.json"); if (!j) throw 0;
     const data = JSON.parse(await j.async("string")); let added = 0, kept = 0;
+    if (Array.isArray(data.marks)) await arcMerge(data.marks).catch(()=>0);
     for (const c of data.records||[]) {
       const have = records.find(r => r.key===c.key);
       if (have && String(have.updatedAt||"") >= String(c.updatedAt||"")) { kept++; continue; }
@@ -2483,7 +2771,7 @@ async function boot(){
   setTemplate(""); show("list"); renderReader();
   await loadRecords();
   setTimeout(() => { getOcr().catch(()=>{}); }, 2500);
-  maybeInstallPopup().then(maybeBioOffer, maybeBioOffer);   // have the on-phone reader ready before it is needed
+  maybeInstallPopup().then(maybeBioOffer, maybeBioOffer); setTimeout(() => Maps.prefetch(), 4000);   // have the on-phone reader ready before it is needed
 }
 // Offer the fingerprint lock once (it can be turned on or off any time in Setup)
 async function maybeBioOffer(){
