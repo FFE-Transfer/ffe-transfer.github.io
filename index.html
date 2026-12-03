@@ -1030,16 +1030,16 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-03-1419";
+const PACK_VERSION = "2026-12-03-1422";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
-async function fetchPack(code){
-  let r; try { r = await fetch("data.bin?v="+PACK_VERSION,{cache:"no-cache"}); } catch(e) { throw {code:"net"}; }
+async function fetchPack(code, fresh){
+  let r; try { r = await fetch("data.bin?v="+PACK_VERSION+(fresh ? "&r="+Date.now() : ""),{cache:fresh ? "reload" : "no-cache"}); } catch(e) { throw {code:"net"}; }
   if (!r.ok) throw {code:"net"};
   const buf = new Uint8Array(await r.arrayBuffer()), salt = buf.slice(0,16), iv = buf.slice(16,28), ct = buf.slice(28);
   const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(cleanCode(code)), "PBKDF2", false, ["deriveKey"]);
   const key = await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"}, km, {name:"AES-GCM",length:256}, false, ["decrypt"]);
-  let plain; try { plain = await crypto.subtle.decrypt({name:"AES-GCM",iv}, key, ct); } catch(e) { throw {code:"bad"}; }
+  let plain; try { plain = await crypto.subtle.decrypt({name:"AES-GCM",iv}, key, ct); } catch(e) { if (!fresh) return fetchPack(code, true); throw {code:"bad"}; }   // a stale copy kept on the phone: fetch it again once before saying no
   const p = JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
   p.packVersion = PACK_VERSION; return p;
 }
@@ -2253,7 +2253,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "3 Dec 2026, build 3";
+const APP_VERSION = "3 Dec 2026, build 4";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
