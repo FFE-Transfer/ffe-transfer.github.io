@@ -437,6 +437,7 @@ let STEP_LAYOUT = [
   {id:"more",t:"Other",h:"Other details",sub:"Optional. Fill in what you know.",rest:true}];
 let LOCAL_TAG = ["position","parent","warrStart","warrEnd"];   // fields marked as local additions (not checked by the target system)
 let PICKERS = {};
+let TPL_RULES = [];
 let ONLINE_OCR = true, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = null, COPY = {}, MAXBTN = 99, OCR_SNAP = [], OCR_DICT = null, INSTALL_POPUP = false, OPT_LABELS = {}, RECOMMENDED = [];   // ITEM_ART: {key, codeKey, groupKey, bgKey} shows a drawing of the chosen item   // list name -> {title, strip, ph, hint, free}: overrides how a list's search sheet is worded
 let TEXT = {
   appName:"FFE Transfer List Data Capture", subtitle:"Transfer List Data Capture \u00b7 PMBH", target:"AFM", recordCol:"CSTDCRECORDIDTX",
@@ -453,7 +454,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; snapIdx = null;
+  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -702,7 +703,9 @@ function lkIndex(L){
 function lkFind(L, r){
   const idx = lkIndex(L);
   for (const f of Object.keys(L.match||{})) { const k = lkNorm(r[f]); if (k.length<(L.minLen||3)) continue;
-    const hits = idx[f] && idx[f].get(k); if (!hits) continue;
+    let hits = idx[f] && idx[f].get(k);
+    if (!hits && L.prefix && idx[f]) for (let n=k.length-1; n>=(L.minLen||2) && !hits; n--) { const h = idx[f].get(k.slice(0,n)); if (h && !/[A-Z]/.test(k[n])) hits = h; }   // room RH025 -> RH (not GE for GEM)
+    if (!hits) continue;
     if ((L.unique||[]).includes(f) && hits.length!==1) continue;
     return {f, hits}; }
   return null;
@@ -713,6 +716,7 @@ function runLookups(){
   if (!cur || !LOOKUPS.length) return false;
   const tmp = Object.assign({}, cur);
   for (const k of lkMine) if (aiFilled.has(k)) delete tmp[k];
+  const carried = new Set(cur._carried||[]); for (const k of carried) delete tmp[k];
   const got = {}, why = {};
   for (let pass=0; pass<3; pass++) { let more = false;
     for (const L of LOOKUPS) { if (!L.fill) continue;
@@ -728,11 +732,23 @@ function runLookups(){
   for (const k of [...lkMine]) if (aiFilled.has(k) && !(k in got)) { delete cur[k]; aiFilled.delete(k); delete aiWhy[k]; lkMine.delete(k); changed = true; }
   for (const [k,v] of Object.entries(got)) {
     if (why[k]===null) { if (cur[k]!==v) { cur[k] = v; changed = true; } continue; }
+    if (carried.has(k)) { cur._carried = cur._carried.filter(x=>x!==k); if (cur[k]!==v) { cur[k] = v; aiFilled.add(k); aiWhy[k] = why[k]; lkMine.add(k); changed = true; } continue; }
     if (String(cur[k]||"").trim() && !aiFilled.has(k)) continue;
     if (cur[k]!==v || aiWhy[k]!==why[k]) { cur[k] = v; aiFilled.add(k); aiWhy[k] = why[k]; lkMine.add(k); changed = true; }
   }
   if (changed) { dirty = true; if (!cur.nameManual) cur.name = buildName(cur); }
+  if (autoTpl()) changed = true;
   return changed;
+}
+// The department decides the unit sheet (MAT/NCU/BU, ED/EDSSU/HITH, 1B/1C/2B/2C/GEM), unless the category was picked by hand
+function autoTpl(){
+  if (!cur || cur._tplManual || !TPL_RULES.length) return false;
+  const d = String(cur.dept||""); if (!d) return false;
+  const hit = TPL_RULES.find(([re]) => re.test(d)); if (!hit || hit[1]===cur.tpl || !PACK.templates.some(t=>t.id===hit[1])) return false;
+  cur.tpl = hit[1]; setTemplate(hit[1]); try { localStorage.setItem(NS+"tpl", hit[1]); } catch(e) {}
+  if (step>=STEPS.length) step = STEPS.length-1;
+  if (!$("view-edit").hidden) { renderTplPick(); toast("Unit set to "+TPL.title+" from the department."); }
+  return true;
 }
 // Lines about registers this asset is already on (shown on the Details step and as chips in the list)
 function lkFlags(r){
@@ -848,6 +864,7 @@ function itemSugg(k){
 function pickItem(k, o){
   const pf = PICKFILL[k] || {}; cur[k] = pf.store ? o[pf.store] : o.t; aiFilled.delete(k); delete aiWhy[k]; lkMine.delete(k); dirty = true;
   for (const [f,pr] of Object.entries(pf.fill||{})) if (F[f]) { cur[f] = o[pr]!=null ? String(o[pr]) : ""; aiFilled.add(f); aiWhy[f] = pf.why || "from the list"; lkMine.delete(f); }
+  if (Object.values(COPY).includes(k)) runLookups();
   renderForm();
 }
 
@@ -1013,7 +1030,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-03-1352";
+const PACK_VERSION = "2026-12-03-1414";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code){
@@ -1231,7 +1248,7 @@ function openEdit(rec){
     let tid = ""; try { tid = localStorage.getItem(NS+"tpl")||""; } catch(e) {}
     setTemplate(tid); cur = {key:newKey(), createdAt:new Date().toISOString(), photos:[], tpl:TPL.id};
     const last = records[records.length-1];
-    if (last) for (const k of STICKY) if (last[k] && F[k]) cur[k] = last[k];
+    if (last) for (const k of STICKY) if (last[k] && F[k]) { cur[k] = last[k]; (cur._carried = cur._carried||[]).push(k); }   // carried from the last asset: a new room number or asset ID can still change them
     if (F.org && !cur.org) cur.org = DEFAULT_ORG;
     for (const [k,v] of Object.entries(DEFAULTS)) if (F[k] && !cur[k]) cur[k] = v;
     cur.name = buildName(cur);
@@ -1247,7 +1264,7 @@ function renderTplPick(){
   const box = $("tplpick"); box.replaceChildren(el("span",{class:"lab",text:"Asset category"}));
   for (const t of PACK.templates) box.append(el("button",{type:"button",class:"optb","aria-pressed":cur.tpl===t.id?"true":"false",text:t.title,onclick:()=>{
     if (cur.tpl===t.id) return;
-    cur.tpl = t.id; setTemplate(t.id); try { localStorage.setItem(NS+"tpl", t.id); } catch(e) {}
+    cur.tpl = t.id; cur._tplManual = true; setTemplate(t.id); try { localStorage.setItem(NS+"tpl", t.id); } catch(e) {}
     specSugg = []; dirty = true; if (!cur.nameManual) cur.name = buildName(cur);
     if (aiFilled.has("cls")) { delete cur.cls; aiFilled.delete("cls"); }
     renderTplPick(); renderForm(); autoClass(); if (cur.make || cur.model) queueSugg(); }}));
@@ -1283,7 +1300,7 @@ function fieldNode(k){
   const f = F[k], id = "f-"+k;
   const lab = el("label",{for:id}, f.label, f.req ? el("span",{class:"req",text:"required"}) : null, aiFilled.has(k) ? el("span",{class:"chip ai",text:aiWhy[k]||"from photo"}) : null);
   let ctl;
-  const set = v => { cur[k] = v; dirty = true; aiFilled.delete(k); delete aiWhy[k];
+  const set = v => { cur[k] = v; dirty = true; aiFilled.delete(k); delete aiWhy[k]; if (cur._carried) cur._carried = cur._carried.filter(x=>x!==k);
     if (k==="name") cur.nameManual = v.trim() !== buildName(cur);
     else if (NAMEPARTS.includes(k)) syncName(); };
   if (f.type==="multi") {
@@ -2049,7 +2066,7 @@ function openPicker(k){
         if (o) { if (pf.store) cur[k] = o[pf.store];
           for (const [f,pr] of Object.entries(pf.fill||{})) if (F[f]) { cur[f] = o[pr]!=null ? String(o[pr]) : ""; aiFilled.add(f); aiWhy[f] = pf.why || "from the list"; lkMine.delete(f); } }
         else for (const f of Object.keys(pf.fill||{})) if (aiFilled.has(f)) { delete cur[f]; aiFilled.delete(f); } }
-      if (LK_KEYS().has(k)) runLookups(); if (NAMEPARTS.includes(k) && !cur.nameManual) cur.name = buildName(cur); if (k==="atype") { queueSugg(); autoClass(); } if (k==="spec") { delete aiWhy.spec; matchSpec().then(() => { renderForm(); autoClass(); }); } close(); renderForm(); };
+      if (LK_KEYS().has(k) || Object.values(COPY).includes(k)) runLookups(); if (NAMEPARTS.includes(k) && !cur.nameManual) cur.name = buildName(cur); if (k==="atype") { queueSugg(); autoClass(); } if (k==="spec") { delete aiWhy.spec; matchSpec().then(() => { renderForm(); autoClass(); }); } close(); renderForm(); };
     const L = await loadList(f.src);
     const show = v => (v.startsWith(S.strip)?v.slice(S.strip.length):v).trim();
     let group = "";
@@ -2236,7 +2253,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "3 Dec 2026, build 1";
+const APP_VERSION = "3 Dec 2026, build 2";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });

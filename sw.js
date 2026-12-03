@@ -3,7 +3,7 @@
 // The lists file (data.bin) is kept per lists version, so a new version is fetched once and an old copy is never mistaken for it.
 const V = "ffe-transfer-list-data-capture-v1";
 const SHELL = ["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
-const BIG = ["lib/xlsx.full.min.js","lib/jszip.min.js","lib/zxing.min.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/tesseract-core-lstm.wasm.js","ocr/eng-lang.bin",
+const BIG = ["lib/xlsx.full.min.js","lib/pdf-lib.min.js","lib/jszip.min.js","lib/zxing.min.js","ocr/tesseract.min.js","ocr/worker.min.js","ocr/tesseract-core-simd-lstm.wasm.js","ocr/tesseract-core-lstm.wasm.js","ocr/eng-lang.bin",
   "fonts/barlow-latin-400-normal.woff2","fonts/barlow-latin-500-normal.woff2","fonts/barlow-latin-600-normal.woff2","fonts/barlow-condensed-latin-600-normal.woff2","fonts/barlow-condensed-latin-700-normal.woff2"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(async c => {
   await c.addAll(SHELL.map(u => new Request(u, {cache:"reload"})));
@@ -19,6 +19,7 @@ self.addEventListener("fetch", e => {
   const scope = new URL(self.registration.scope).pathname;
   if (!u.pathname.startsWith(scope)) return;
   const rel = u.pathname.slice(scope.length);
+  if (rel.startsWith("maps/")) return;   // plan files are kept by the app itself
   const big = /^(ocr|lib|fonts)\//.test(rel), lists = rel === "data.bin";
   e.respondWith((async () => {
     const c = await caches.open(V);
