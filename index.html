@@ -1030,7 +1030,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-03-1414";
+const PACK_VERSION = "2026-12-03-1419";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code){
@@ -2253,7 +2253,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "3 Dec 2026, build 2";
+const APP_VERSION = "3 Dec 2026, build 3";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
@@ -2271,6 +2271,7 @@ async function doInstall(ev){
    it runs installed (standalone), or Chrome reports it installed, or Chrome offers no install (it is then already on the phone). */
 let installAsked = false;
 async function maybeInstallPopup(){
+  await Promise.resolve();
   if (!INSTALL_POPUP || installAsked || isInstalled()) return;
   try { if (sessionStorage.getItem(NS+"noinstall") || localStorage.getItem(NS+"installed")) return; } catch(e) {}
   try { if (navigator.getInstalledRelatedApps && (await navigator.getInstalledRelatedApps()).length) return; } catch(e) {}
@@ -2468,7 +2469,17 @@ async function boot(){
   setTemplate(""); show("list"); renderReader();
   await loadRecords();
   setTimeout(() => { getOcr().catch(()=>{}); }, 2500);
-  maybeInstallPopup();   // have the on-phone reader ready before it is needed
+  maybeInstallPopup().then(maybeBioOffer, maybeBioOffer);   // have the on-phone reader ready before it is needed
+}
+// Offer the fingerprint lock once (it can be turned on or off any time in Setup)
+async function maybeBioOffer(){
+  try { if (bioId() || localStorage.getItem(NS+"bioAsked") || $("sheets").children.length || !(await bioSupported())) return; localStorage.setItem(NS+"bioAsked","1"); } catch(e) { return; }
+  openSheet("Open with your fingerprint?", (body, close) => {
+    body.append(el("p",{style:"margin:0",text:"Ask for your fingerprint (or face, or phone PIN) each time the app opens, and again after 5 minutes away. Your saved assets stay on this phone either way. You can change this any time in Setup."}));
+    const b = el("button",{type:"button",class:"btn primary block",text:"Turn on fingerprint lock"});
+    b.onclick = async () => { b.disabled = true; try { await bioEnable(); bioOk = true; toast("Fingerprint lock is on."); close(); } catch(e) { toast(e && e.name==="NotAllowedError" ? "Cancelled. Nothing was changed." : "This phone could not set up the fingerprint lock."); b.disabled = false; } };
+    body.append(b, el("button",{type:"button",class:"btn block",text:"Not now",onclick:close}));
+  });
 }
 const lockErr = e => { const c = e && e.code; return c==="bad" ? "That code was not accepted. Check the link you were sent." : c==="net" ? "No connection. Connect once to unlock; after that the app works offline." : "This phone could not unlock the app. Update the browser and try again."; };
 // Unlock from a QR code: a picture of it (screenshot, saved image) or the camera
