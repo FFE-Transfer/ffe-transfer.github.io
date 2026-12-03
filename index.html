@@ -179,6 +179,15 @@ section.grp .fields{padding:0 16px 16px}
 .pick .ph{color:var(--muted)}
 .pick .go{color:var(--muted);flex:none;display:grid}
 .pick .go svg{width:20px;height:20px}
+.opts.numgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.opts.numgrid .optb{justify-content:center;padding:0;min-width:0;font-size:20px;font-weight:600}
+.opts.numgrid .optb .dot{display:none}
+.optb.tint{border:2px solid var(--c);background:color-mix(in srgb, var(--c) 16%, var(--surface));color:var(--ink)}
+.optb.tint[aria-pressed="true"]{background:var(--c) !important;color:#fff !important;border-color:var(--c) !important;box-shadow:0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent)}
+.optb.tint svg{width:22px;height:22px;stroke:currentColor}
+.legend{display:grid;gap:6px;margin:10px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--sunk)}
+.lrow{display:flex;gap:10px;align-items:center;font-size:16px;line-height:1.3}
+.lsw{flex:0 0 52px;text-align:center;font-weight:700;border-radius:8px;padding:3px 0;background:color-mix(in srgb, var(--c) 18%, var(--surface));border:2px solid var(--c)}
 select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .itemcard{display:flex;gap:12px;align-items:flex-start;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--sunk)}
 .itemcard .pic{flex:0 0 88px;height:88px;display:grid;place-items:center;background:var(--bg);border-radius:10px;color:var(--ink)}
@@ -404,7 +413,7 @@ let STEP_LAYOUT = [
   {id:"more",t:"Other",h:"Other details",sub:"Optional. Fill in what you know.",rest:true}];
 let LOCAL_TAG = ["position","parent","warrStart","warrEnd"];   // fields marked as local additions (not checked by the target system)
 let PICKERS = {};
-let ONLINE_OCR = true, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = null, COPY = {}, MAXBTN = 99, OCR_SNAP = [], OCR_DICT = null, INSTALL_POPUP = false;   // ITEM_ART: {key, codeKey, groupKey, bgKey} shows a drawing of the chosen item   // list name -> {title, strip, ph, hint, free}: overrides how a list's search sheet is worded
+let ONLINE_OCR = true, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = null, COPY = {}, MAXBTN = 99, OCR_SNAP = [], OCR_DICT = null, INSTALL_POPUP = false, OPT_LABELS = {}, RECOMMENDED = [];   // ITEM_ART: {key, codeKey, groupKey, bgKey} shows a drawing of the chosen item   // list name -> {title, strip, ph, hint, free}: overrides how a list's search sheet is worded
 let TEXT = {
   appName:"FFE Transfer List Data Capture", subtitle:"Transfer List Data Capture \u00b7 PMBH", target:"AFM", recordCol:"CSTDCRECORDIDTX",
   emptySteps:["Tap Add asset and take photos of the asset: the nameplate, the asset tag and any labels.","Check the make, model and serial that were read, then tap the asset type and room."],
@@ -420,11 +429,12 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; snapIdx = null;
+  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
-  if (c.assetIdPrefixes) { ASSET_PREFIXES = c.assetIdPrefixes; RE_ASSETID = ASSET_PREFIXES.length ? new RegExp("\\b("+ASSET_PREFIXES.join("|")+")[\\s.\\-_\\/]{0,2}([A-Z0-9][A-Z0-9.\\-_\\/]{2,})") : /(?!)/; }
+  if ("anyAssetId" in c) ANY_ID = !!c.anyAssetId;
+  if (c.assetIdPrefixes) { ASSET_PREFIXES = c.assetIdPrefixes; RE_ASSETID = ASSET_PREFIXES.length ? new RegExp("\\b("+[...ASSET_PREFIXES].sort((a,b)=>b.length-a.length).join("|")+")[\\s.\\-_\\/]{0,2}([A-Z0-9][A-Z0-9.\\-_\\/]{2,})") : /(?!)/; }
   if ("defaultOrg" in c) DEFAULT_ORG = c.defaultOrg || "";
   if (c.sticky) STICKY = c.sticky; if (c.nameParts) NAMEPARTS = c.nameParts;
   if (c.classRules) CLASS_RULES = c.classRules.map(([g,re,v]) => [g, new RegExp(re,"i"), v]);
@@ -442,7 +452,8 @@ function defsFor(id){
     if (SKIP.has(f.name) || !f.col) continue;
     const key = KEYS[f.name] || f.name, size = parseInt(f.size,10) || undefined;
     const d = {label:(f.keepLabel && f.label) || LABELS[key] || (f.label && f.label!=="NA" ? f.label : f.name), col:f.col, req:!!f.req, max:size, hint:f.hint || HINT[key], group:(f.section && f.section!=="NA") ? f.section : "Other", tab:f.tab};
-    if (f.opts && f.opts.length && (f.opts.length<=9 || f.buttons)) { if (f.type==="Number") d.num = true; d.type = "select"; d.opts = f.opts; if (SCALE[key]) d.scale = SCALE[key]; if (key==="fixed") d.icons = ["fixed","mobile"]; }
+    if (f.multi && f.opts && f.opts.length) { d.type = "multi"; d.opts = f.opts; }
+    else if (f.opts && f.opts.length && (f.opts.length<=9 || f.buttons)) { if (f.type==="Number") d.num = true; if (f.buttons) d.buttons = true; d.type = "select"; d.opts = f.opts; if (SCALE[key]) d.scale = SCALE[key]; if (key==="fixed") d.icons = ["fixed","mobile"]; }
     else if (f.opts && f.opts.length) { d.type = "pick"; d.src = "opt:"+tpl.id+":"+f.name; }
     else if (f.locator && (PACK.lists[f.locator]||[]).length) { d.type = "pick"; d.src = f.locator; }
     else if (f.type==="Date") d.type = "date";
@@ -504,11 +515,22 @@ const fmtDuration = d => d.y+"y"+d.M+"M"+d.w+"w"+d.d+"d"+d.h+"h"+d.m+"m"+d.s+"s"
 const sayDuration = d => [["y","year"],["M","month"],["w","week"],["d","day"],["h","hour"],["m","minute"],["s","second"]].filter(([k])=>d[k]).map(([k,w])=>d[k]+" "+w+(d[k]===1?"":"s")).join(" ") || "0";
 let ASSET_PREFIXES = ["PMBH","HMN","COF","CCN","KEM","CN","CO","PM","DO"];   // hospitals of the Mid North Coast
 let RE_ASSETID = /\b(PMBH|HMN|COF|CCN|KEM|CN|CO|PM|DO)[\s.\-_\/]{0,2}([A-Z0-9][A-Z0-9.\-_\/]{2,})/;
+let ANY_ID = false;   // ui.anyAssetId: any letters-and-numbers asset number is accepted; the prefixes are only shortcuts
 function findAssetId(text){
   const U = String(text||"").toUpperCase();
   for (const m of U.matchAll(new RegExp(RE_ASSETID.source,"g"))) {
     const body = m[2].replace(/[.\-_\/]+$/,""), digits = (body.match(/\d/g)||[]).length;
     if (digits >= (m[1].length>=3 ? 3 : 4)) return m[1]+body;
+  }
+  if (!ANY_ID) return "";
+  const ok = v => { v = v.replace(/[.\-_\/,;:]+$/,""); const d = (v.match(/\d/g)||[]).length; return d>=3 && v.length>=4 && v.length<=20 && !/^(19|20)\d\d([\-\/.]\d|$)/.test(v) && !/^\d{1,2}[\/.\-](19|20)\d\d$/.test(v) && !/^\d+([.,]\d+)?(V|VDC|VAC|HZ|A|VA|W|KG|MM)$/.test(v) && !/^\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4}$/.test(v) ? v : ""; };
+  // a number printed after its label: "Asset No. BM1234", "BME: 4567", "Equipment ID MNC-0042"
+  const lab = /\b(ASSET|BME|BIOMED|EQUIP(?:MENT)?|REG(?:ISTRATION)?|INVENTORY|TAG|PLANT)\b\.?\s*(?:NO|NUMBER|NUM|ID|#)?\.?\s*[:#\-]?\s*([A-Z0-9][A-Z0-9.\-\/]*(?: ?\d[A-Z0-9.\-\/]*)?)/g;
+  for (const m of U.matchAll(lab)) { const v = ok(m[2].replace(/\s+/g,"")); if (v) return v; }
+  // a tag with no label: the most code-like word (letters then numbers, or a long number)
+  if (/\b(BME|ASSET|BIOMED|BIOMEDICAL|MNCLHD|ENGINEERING|PROPERTY|INVENTORY)\b/.test(U)) {
+    let best = ""; for (const t of U.split(/[\s,;()]+/)) { const v = ok(t); if (v && /^[A-Z]{1,6}[\-.\/]?\d{3,}[A-Z0-9\-\/]*$|^\d{4,}[A-Z]{0,3}$/.test(v) && v.length>best.length) best = v; }
+    return best;
   }
   return "";
 }
@@ -527,6 +549,8 @@ let NAMEPARTS = ["atype","area","label","cap"];
 const buildName = r => String(r[NAMEPARTS[0]]||"").trim() ? NAMEPARTS.map(k=>String(r[k]||"").trim()).filter(Boolean).join(" - ").slice(0,(defsOf(r).F.name||{}).max||150) : "";
 const SVG = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
 const ICON = {
+  up:SVG('<path d="M7 11v9H4v-9z"/><path d="M7 11l4-7c1.5 0 2.5 1 2.2 2.6L12.6 10H19a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 17.8 20H7"/>'),
+  down:SVG('<path d="M7 13V4H4v9z"/><path d="M7 13l4 7c1.5 0 2.5-1 2.2-2.6l-.6-3.4H19a2 2 0 0 0 2-2.3l-1.2-6A2 2 0 0 0 17.8 4H7"/>'),
   fixed:SVG('<path d="M12 21s6-6 6-11a6 6 0 0 0-12 0c0 5 6 11 6 11z"/><circle cx="12" cy="10" r="2"/>'),
   mobile:SVG('<path d="M3 5h3l3 10h10"/><path d="M8 11h11l-1-5H7"/><circle cx="10.5" cy="19" r="1.6"/><circle cx="18" cy="19" r="1.6"/>'),
   "Fire":SVG('<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3-1-5 1-8z"/>'),
@@ -704,7 +728,7 @@ async function lkAsk(){
     const ok = await confirmSheet(lkText(L.ask.title, o), lkText(L.ask.msg, o), L.ask.yes || "Continue");
     lkAsking = false; if (!cur) return;
     if (ok) { (cur._okIds = cur._okIds || []).push(key); dirty = true; }
-    else { cur[m.f] = ""; aiFilled.delete(m.f); runLookups(); toast(L.ask.cleared || "Asset number cleared."); }
+    else { cur[m.f] = ""; aiFilled.delete(m.f); runLookups(); toast(L.ask.cleared || "Asset ID cleared."); }
     renderForm(); return;
   }
 }
@@ -773,7 +797,8 @@ function itemCard(){
   const card = el("div",{class:"itemcard"}), pic = el("div",{class:"pic"}); pic.insertAdjacentHTML("beforeend", artFor(v));
   const code = cur[ITEM_ART.codeKey]||"", grp = cur[ITEM_ART.groupKey]||"", bg = ITEM_ART.bgKey ? cur[ITEM_ART.bgKey] : "";
   const txt = el("div",{class:"grow"}, el("b",{text:v}), el("div",{class:"note",text:[code, grp].filter(Boolean).join(" · ")}),
-    bg ? el("div",{class:"note",text:"AusHFG budget group "+bg}) : null,
+    bg ? el("div",{class:"note",text:"AusHFG budget group "+bg+(bg==="1" ? "" : bg==="2" ? ": client supplied, fixed by the contractor" : bg==="3" ? ": loose or plug-in, transferable" : "")}) : null,
+    bg==="1" ? el("div",{class:"fnote bad",text:"Budget group 1 is a fixed building item, not normally part of an FF&E transfer. Check it should be on the list."}) : null,
     aiWhy[k] && /check/i.test(aiWhy[k]) ? el("div",{class:"fnote bad",text:"Closest "+F[k].label.replace(/ \(.*\)$/,"")+" to this asset name. Check that it fits, or pick a better one."}) : null,
     el("div",{class:"note",style:"margin-top:4px",text:"A simple drawing of this kind of item, to check it matches what is in front of you."}));
   const ph = cur.photos && cur.photos[0];
@@ -817,6 +842,9 @@ function snapIndex(){
     snapIdx.push({sp, m, dig}); }
   return snapIdx;
 }
+// The letters read must be the known number's letters, or its last letters (the first ones lost), or none at all
+const lettersAgree = (read, known) => { const a = String(read).toUpperCase().replace(/[^A-Z]/g,"").replace(/[OQD]$/,""), b = String(known).toUpperCase().replace(/[^A-Z]/g,"");
+  return !a || a===b || (a.length<=2 && b.endsWith(a)) || ocrFold(a)===ocrFold(b) || (b.length>=3 && lev(a, b, 1)<=1); };
 const TAG_CUE = /\b(BME|ASSET|BIOMED|BIOMEDICAL|MNCLHD|ENGINEERING|REG)/i;
 // Near matches for an asset number: one character different, extra or missing (only when exactly one known number fits)
 function nearIds(k, m){
@@ -847,6 +875,7 @@ function snapRead(text, merged){
       if (!hit && isId) for (const x of ASSET_PREFIXES) for (let i=1;i<x.length && !hit;i++) { const part = ocrFold(x.slice(i)); if (k.startsWith(part) && /^\d{4,}$/.test(k.slice(part.length).replace(/[O]/g,"0"))) hit = m.get(ocrFold(x)+k.slice(part.length)); }   // first letters of the prefix lost
       if (!hit && isId) { const v = nearIds(k, m); if (v) hit = [v]; }
       if (!hit && cue && snapIdx) { const d = (c.replace(/[OQD]/g,"0").replace(/[IL]/g,"1").match(/\d{5,}$/)||[""])[0]; const s = d && snapIndex().find(x=>x.sp===sp).dig.get(d); if (s && s.size===1) hit = [...s]; }   // only the digits were read on a tag
+      if (hit && !how && isId && !lettersAgree(c, hit[0])) hit = null;   // never turn MNC-10234 into CO-10234
       if (hit && hit.length===1 && (!best || (how && !best.how) || (!!how===!!best.how && k.length>best.k.length))) best = {k, v:hit[0], how}; }
     if (best && best.how) exact[sp.key] = true;
     if (best && merged[sp.key]!==best.v) { merged[sp.key] = best.v; merged.unclear = (merged.unclear||[]).filter(x=>x!==sp.key); found.push(sp.key); }
@@ -918,7 +947,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-03-1328";
+const PACK_VERSION = "2026-12-03-1348";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code){
@@ -1039,7 +1068,10 @@ let records = [], cur = null, curIsNew = false, curAdded = [], aiFilled = new Se
 let aiCtl = null, dirty = false;
 
 const missing = r => defsOf(r).req.filter(k => !String(r[k]||"").trim());
-const needText = (r, m) => "Needs "+m.slice(0,2).map(k=>defsOf(r).F[k].label.toLowerCase()).join(" and ")+(m.length>2?" and "+(m.length-2)+" more":"");
+const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => Fr[k] && !String(r[k]??"").trim()); };
+const short = (r, k) => defsOf(r).F[k].label.replace(/ \(.*\)$/,"").replace(/\?$/,"");
+const addText = (r, a) => "To add: "+a.slice(0,3).map(k => short(r,k)).join(", ")+(a.length>3 ? " +"+(a.length-3)+" more" : "");
+const needText = (r, m) => "Needs "+m.slice(0,2).map(k=>short(r,k).toLowerCase()).join(" and ")+(m.length>2?" and "+(m.length-2)+" more":"");
 function show(view){ $("view-bio").hidden = view!=="bio"; $("view-lock").hidden = view!=="lock"; $("view-list").hidden = view!=="list"; $("view-edit").hidden = view!=="edit"; window.scrollTo(0,0); }
 
 /* ---------- list view ---------- */
@@ -1106,7 +1138,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[[r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ") || "No make, model or serial yet"}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip warn",text:needText(r,m)}) : el("span",{class:"chip good",text:"Ready"}), el("span",{class:"chip",text:defsOf(r).tpl.title}), dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
       card.prepend(el("span",{class:"tickbox","aria-hidden":"true",text:picked.has(r.key)?"✓":""})); }
@@ -1188,14 +1220,25 @@ function fieldNode(k){
   const set = v => { cur[k] = v; dirty = true; aiFilled.delete(k); delete aiWhy[k];
     if (k==="name") cur.nameManual = v.trim() !== buildName(cur);
     else if (NAMEPARTS.includes(k)) syncName(); };
-  if (f.type==="select" && f.opts.length>MAXBTN) {
+  if (f.type==="multi") {
+    const have = new Set(String(cur[k]||"").split(/\s*,\s*/).filter(Boolean)), none = f.opts.find(o => /^none$/i.test(o));
+    ctl = el("div",{id,class:"opts",role:"group","aria-label":f.label}, f.opts.map(o => el("button",{type:"button",class:"optb","aria-pressed":have.has(o)?"true":"false",onclick:()=>{
+      if (have.has(o)) have.delete(o); else { have.add(o); if (o===none) { have.clear(); have.add(o); } else if (none) have.delete(none); }
+      set(f.opts.filter(x => have.has(x)).join(", ")); renderForm(); }}, have.has(o) ? "✓ "+o : o)));
+  } else if (f.type==="select" && f.opts.length>MAXBTN && !f.buttons) {
     ctl = el("select",{id,class:"dd",onchange:e=>{ set(e.target.value); if (k==="condition" && !cur.assessDate && F.assessDate) cur.assessDate = today(); renderForm(); }},
       el("option",{value:"",text:"Choose…"}), ...f.opts.map(o => { const op = el("option",{value:o,text:o}); if (String(cur[k]??"")===o) op.selected = true; return op; }));
   } else if (f.type==="select") {
-    ctl = el("div",{id,class:"opts",role:"group","aria-label":f.label}, f.opts.map((o,i) => {
+    ctl = el("div",{id,class:"opts"+(f.opts.every(o=>/^\d{1,2}$/.test(o)) && f.opts.length>7 ? " numgrid" : ""),role:"group","aria-label":f.label}, f.opts.map((o,i) => {
       const b = el("button",{type:"button",class:"optb","aria-pressed":cur[k]===o?"true":"false",onclick:()=>{
         if (cur[k]===o) return; set(o); if (k==="condition" && !cur.assessDate) cur.assessDate = today(); renderForm(); }});
       if (f.icons) b.insertAdjacentHTML("beforeend", ICON[f.icons[i]]);
+      const lab = OPT_LABELS[o];
+      if (f.scale && f.scale[i] && (lab || (/^\d{1,2}$/.test(o) && f.opts.length>7))) {
+        const c = "var(--s"+f.scale[i]+")"; b.classList.add("tint"); b.style.setProperty("--c", c);
+        if (lab) { if (lab[1] && ICON[lab[1]]) b.insertAdjacentHTML("beforeend", ICON[lab[1]]); b.append(lab[0]); return b; }
+        b.append(o); return b; }
+      if (lab) { if (lab[1] && ICON[lab[1]]) b.insertAdjacentHTML("beforeend", ICON[lab[1]]); b.append(lab[0]); return b; }
       if (f.scale) { const m = /^(\d) - (.*)$/.exec(o); b.append(el("span",{class:"dot",style:"background:var(--s"+f.scale[i]+")",text:m?m[1]:""}), m?m[2]:o); }
       else b.append(o);
       return b; }));
@@ -1215,7 +1258,7 @@ function fieldNode(k){
     ctl.value = cur[k]||"";
   }
   const node = el("div",{class:"f"+(aiFilled.has(k)?" ai":"")+(k==="name"?" namebox":"")}, lab, ctl, f.hint ? el("div",{class:"note",text:f.hint,style:"margin-top:4px"}) : null);
-  if (f.type==="select" && f.opts.length<=MAXBTN) lab.removeAttribute("for");
+  if ((f.type==="select" && (f.opts.length<=MAXBTN || f.buttons)) || f.type==="multi") lab.removeAttribute("for");
   if (k==="serial" && !cur.serial) node.append(el("button",{type:"button",class:"linkb",text:"No serial number on the asset: enter nil",onclick:()=>{ cur.serial = "nil"; dirty = true; renderForm(); }}));
   if (k==="name" && cur.nameManual && buildName(cur)) node.append(el("button",{type:"button",class:"linkb",text:"Rebuild the name from the fields above",onclick:()=>{ cur.nameManual = false; cur.name = buildName(cur); dirty = true; renderForm(); }}));
   if (k==="spec") {
@@ -1240,12 +1283,12 @@ function fieldNode(k){
   }
   if (k==="id") {
     const v = String(cur.id||"").toUpperCase(), pre = ASSET_PREFIXES.find(x => v.startsWith(x)) || "";
-    const q = el("div",{class:"quick",role:"group","aria-label":"Hospital prefix"});
+    const q = el("div",{class:"quick",role:"group","aria-label":"Hospital prefix"}); if (ANY_ID) q.append(el("span",{class:"note",text:"Shortcuts:",style:"align-self:center"}));
     for (const x of ASSET_PREFIXES) q.append(el("button",{type:"button","aria-pressed":x===pre?"true":"false",text:x,onclick:()=>{
       const rest = String(cur.id||"").toUpperCase().replace(new RegExp("^("+ASSET_PREFIXES.join("|")+")[\\s.\\-_/]*"),"");
       cur.id = x+rest; dirty = true; aiFilled.delete("id"); renderForm(); const i = $("f-id"); if (i) { i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}));
     node.append(q);
-    if (v && !pre && ASSET_PREFIXES.length) node.append(el("div",{class:"fnote bad",text:"Asset IDs start with "+ASSET_PREFIXES.join(", ")+". Check this one."}));
+    if (v && !pre && ASSET_PREFIXES.length && !ANY_ID) node.append(el("div",{class:"fnote bad",text:"Asset IDs start with "+ASSET_PREFIXES.join(", ")+". Check this one."}));
   }
   if (k==="parent") {
     const ids = [...new Set(records.filter(r=>r.key!==cur.key && r.id).slice(-6).reverse().map(r=>r.id))];
@@ -1285,6 +1328,7 @@ function renderForm(){
   $("readbox").hidden = !(st.id==="photo" || st.id==="plate");
   if (st.f) {
     const panel = el("section",{class:"panel"}, el("h2",{text:st.h}), el("div",{class:"note",text:st.sub}));
+    if (st.legend) panel.append(el("div",{class:"legend"}, ...st.legend.map(([lv, a, b]) => el("div",{class:"lrow"}, el("span",{class:"lsw",style:"--c:var(--s"+lv+")",text:a}), el("span",{}, el("b",{text:b.split(" – ")[0]}), b.includes(" – ") ? " – "+b.split(" – ").slice(1).join(" – ") : "")))));
     if (st.id==="plate" && cur.photos.length) { const strip = el("div",{class:"strip",style:"margin:0 0 14px"});
       cur.photos.forEach((p,i) => { const im = el("img",{alt:"Photo "+(i+1)+". Tap to zoom",onclick:()=>openZoom(p,i)}); Store.photoUrl(p).then(u => { if (u) im.src = u; }); strip.append(im); });
       panel.append(strip); }
@@ -1333,7 +1377,7 @@ async function addFiles(fileList){
   if (!added.length) return setAi(null);
   if (!Store.idb && added.some(p=>p.local)) toast("Photos can't be kept on this device. Export before closing the page.");
   if (!cur.barcode) { const code = await detectBarcode(await Promise.all(added.map(p=>Store.photoBlob(p))));   // every photo is checked for a bar code
-    if (code) { cur.barcode = code; aiFilled.add("barcode"); const asId = findAssetId(code); if (asId && !cur.id) { cur.id = asId; aiFilled.add("id"); aiWhy.id = "from the bar code"; } toast("Bar code read: "+code); if (runLookups()) renderForm(); lkAsk(); } }
+    if (code) { cur.barcode = code; aiFilled.add("barcode"); const asId = findAssetId(code) || (ANY_ID && /^[A-Z0-9][A-Z0-9.\-\/]{3,19}$/i.test(code) && /\d{3}/.test(code) && !/^\d{12,14}$/.test(code) ? code.toUpperCase() : ""); if (asId && !cur.id) { cur.id = asId; aiFilled.add("id"); aiWhy.id = "from the bar code"; } toast("Bar code read: "+code); if (runLookups()) renderForm(); lkAsk(); } }
   if (reader==="online" && onlineOk()) {   // people often take several photos in a row: read them together, once
     clearTimeout(readTimer); setAi({msg:"Photo saved. Reading starts when you stop taking photos…"});
     readTimer = setTimeout(readNameplate, 2500);
@@ -1394,7 +1438,7 @@ async function applyRead(r, forKey){
   if (!vals.model && g("model")) vals.model = g("model");
   if (vals.model && !/\d/.test(vals.model) && !vals.modelName) { vals.modelName = vals.model; vals.model = ""; }   // a model with no digits is a name, not a number
   if (/^(manufacturer|manufactured|model|serial|made|type|unknown|n\/?a)$/i.test(vals.make)) vals.make = "";
-  if (vals.id) { const v = vals.id.toUpperCase().replace(/\s+/g,""); vals.id = !ASSET_PREFIXES.length || ASSET_PREFIXES.some(x=>v.startsWith(x)) ? v : ""; }
+  if (vals.id) { const v = vals.id.toUpperCase().replace(/\s+/g,""); vals.id = ANY_ID || !ASSET_PREFIXES.length || ASSET_PREFIXES.some(x=>v.startsWith(x)) ? v : ""; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(vals.mfgDate)) vals.mfgDate = "";
   const [T, dict, L] = await Promise.all([loadList("types"), getDict(), loadList(specSrc())]);
   if (!cur || cur.key!==forKey) return null;
@@ -1949,7 +1993,7 @@ function openPicker(k){
       let items;
       const tilesOk = !PICKERS[f.src] || PICKERS[f.src].tiles!==false;
       if (!q && L.meta && !group && tilesOk) {
-        const counts = {}; for (const o of L.meta) counts[o.g] = (counts[o.g]||0)+1;
+        const counts = {}; for (const o of L.meta) if (o.g) counts[o.g] = (counts[o.g]||0)+1;
         const tiles = el("div",{class:"tiles"});
         for (const g of [...Object.keys(ICON).filter(g=>counts[g]), ...Object.keys(counts).filter(g=>!ICON[g])]) { const b = el("button",{type:"button",class:"tile",onclick:()=>{ group = g; draw(); }}); b.insertAdjacentHTML("beforeend", ICON[g] || UI.search); b.append(g, el("small",{text:counts[g]+" "+((PICKERS[f.src]||{}).unit||"types")})); tiles.append(b); }
         res.append(el("div",{class:"note",text:(PICKERS[f.src]||{}).tilesNote || "Pick a discipline, or type above to search.",style:"padding:4px 0 8px"}), tiles);
@@ -1995,6 +2039,7 @@ async function saveCur(){
     else openSheet("Asset saved", (body, close) => { const art = el("div",{class:"done-art"}); art.insertAdjacentHTML("beforeend", UI.check);
       body.append(art, el("p",{text:rec.name || [rec.make,rec.model].filter(Boolean).join(" ") || "Unnamed asset",style:"margin:0;text-align:center;font-weight:600"}),
         m.length ? el("div",{class:"banner",style:"margin:0",text:needText(rec,m)+". You can finish it later from the list."}) : "",
+        !m.length && toAdd(rec).length ? el("div",{class:"banner",style:"margin:0",text:addText(rec,toAdd(rec))+". Add them when you know them."}) : "",
         dupNote ? el("div",{class:"banner bad",style:"margin:0",text:"Possible duplicate: asset "+dupNote.n+" ("+dupNote.name+") has the same "+dupNote.why+"."}) : "",
         el("button",{type:"button",class:"btn primary block",onclick:()=>{ close(); openEdit(null); }}, "Add the next asset"),
         el("button",{type:"button",class:"btn block",text:"Back to the list",onclick:close})); });
@@ -2029,8 +2074,9 @@ function buildWorkbook(tpl, withPhotos){
   const Ft = defsFor(tpl.id).F, colKey = {}; for (const [k,f] of Object.entries(Ft)) if (f.col) colKey[f.col] = k;
   const mine = records.map((r,i)=>[r,i]).filter(([r]) => defsOf(r).tpl.id===tpl.id);
   const rows = [tpl.headers];
-  mine.forEach(([r],n) => rows.push(tpl.headers.map(h => {
+  mine.forEach(([r,gi],n) => rows.push(tpl.headers.map(h => {
     if (h===TEXT.recordCol) return String(n+1).padStart(TEXT.recordPad||0,"0");
+    if (TEXT.photoCol && h===TEXT.photoCol) { const ps = photoNames(r,gi); return ps.length ? {t:"s",v:ps.map(x=>x.split("/").pop()).join("; ")} : null; }
     const k = colKey[h]; if (!k) return null;
     const v = r[k]; if (v==null || v==="") return null;
     if (Ft[k].type==="duration") { const d = parseDuration(v); return {t:"s",v: d ? fmtDuration(d) : String(v)}; }
