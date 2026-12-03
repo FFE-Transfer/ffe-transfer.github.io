@@ -1,0 +1,37 @@
+{
+ "name": "FFE Transfer List Data Capture",
+ "short_name": "FFE Transfer",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#173d33",
+ "theme_color": "#173d33",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "id": "./",
+ "description": "Capture FF&E and medical equipment for the PMBH Transfer Audit lists.",
+ "related_applications": [
+  {
+   "platform": "webapp",
+   "url": "https://ffe-transfer.github.io/manifest.webmanifest"
+  }
+ ]
+}
