@@ -1333,6 +1333,7 @@ async function fetchPack(code, fresh){
 }
 async function openPack(code){
   let p = await Store.getKV("lists"); if (p && p.fmt!==2) p = null;
+  if (!p && !code && savedCode()) { try { p = await fetchPack(savedCode()); await Store.setKV("lists", p); } catch(e) { p = null; } }   // works offline: the lists file is kept on the phone
   if (code) {
     try { p = await fetchPack(code); await Store.setKV("lists", p); try { localStorage.setItem(NS+"code", cleanCode(code)); } catch(e) {} }
     catch(e) { if (!p) throw e; }
@@ -1341,9 +1342,15 @@ async function openPack(code){
   if (p && p.packVersion!==PACK_VERSION && savedCode() && Store.online()) refreshPack(savedCode());
   applyConfig(p && p.config); return p;
 }
+// A wrong-looking lists file can come from a captive Wi-Fi page or a half-finished download. Check again before locking.
+async function packReallyChanged(){
+  try { const r = await fetch("data.bin?check="+Date.now(),{cache:"no-store"}); if (!r.ok) return false;
+    const b = new Uint8Array(await r.arrayBuffer()); return b.length > 1000 && !/^\s*</.test(new TextDecoder().decode(b.slice(0,20)));
+  } catch(e) { return false; }
+}
 async function refreshPack(code){
   try { const p = await fetchPack(code); await Store.setKV("lists", p); toast("The lists were updated. Close and reopen the app to use them."); }
-  catch(e) { if (e && e.code==="bad") { await Store.setKV("lists", null); try { localStorage.removeItem(NS+"code"); } catch(x) {} location.reload(); } }   // access was withdrawn
+  catch(e) { if (e && e.code==="bad" && Store.online() && await packReallyChanged()) { await Store.setKV("lists", null); try { localStorage.removeItem(NS+"code"); } catch(x) {} location.reload(); } }   // access was withdrawn
 }
 const getPack = () => Promise.resolve(PACK);
 function loadList(name){
@@ -1382,29 +1389,46 @@ function suggestSpecs(L, make, model, type){
 /* ---------- storage: everything stays on this phone (IndexedDB) ---------- */
 const Store = {
   mode:"local", assets:null, idb:null, mem:new Map(), kv:new Map(), blobs:new Map(), cloudDown:false, ready:null,
-  async init(){
-    try { this.idb = await new Promise((res,rej)=>{ const r = indexedDB.open(NS+"capture",2);
+  open(){ return new Promise((res,rej)=>{ const r = indexedDB.open(NS+"capture",2);
       r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains("records")) d.createObjectStore("records",{keyPath:"key"}); if (!d.objectStoreNames.contains("photos")) d.createObjectStore("photos"); if (!d.objectStoreNames.contains("kv")) d.createObjectStore("kv"); };
-      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); } catch(e) { this.idb = null; }
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e) {}
+      r.onsuccess = () => { const d = r.result; d.onclose = () => { if (this.idb===d) this.idb = null; }; d.onversionchange = () => { d.close(); if (this.idb===d) this.idb = null; }; res(d); };
+      r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("blocked")); }); },
+  // The phone's database can drop its connection (iPhones do this after the app sits in the background, or when the
+  // network changes). Reconnect and try again, a few times, before giving up; never fall back to an empty list.
+  async db(){
+    if (this.idb) return this.idb;
+    if (!this.opening) this.opening = (async () => { let err;
+      for (const wait of [0, 300, 1000, 2500]) { if (wait) await new Promise(r=>setTimeout(r,wait));
+        try { this.idb = await this.open(); this.broken = false; return this.idb; } catch(e) { err = e; } }
+      this.broken = true; throw err || new Error("no database"); })().finally(() => { this.opening = null; });
+    return this.opening;
   },
-  tx(store, mode, fn){ return new Promise((res,rej)=>{ const t=this.idb.transaction(store,mode); const rq=fn(t.objectStore(store)); t.oncomplete=()=>res(rq&&rq.result); t.onerror=()=>rej(t.error); }); },
+  async init(){
+    if (typeof indexedDB === "undefined") { this.broken = true; return; }
+    try { await this.db(); } catch(e) {}
+    try { if (navigator.storage && navigator.storage.persist) { const ok = await navigator.storage.persisted(); if (!ok) await navigator.storage.persist(); } } catch(e) {}
+  },
+  async tx(store, mode, fn){
+    const run = d => new Promise((res,rej)=>{ let t; try { t = d.transaction(store,mode); } catch(e) { return rej(e); } const rq = fn(t.objectStore(store)); t.oncomplete = () => res(rq && rq.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error("aborted")); });
+    try { return await run(await this.db()); }
+    catch(e) { if (e && e.name==="QuotaExceededError") throw {code:"quota_exceeded"}; this.idb = null; return await run(await this.db()); }   // reconnect once and retry
+  },
   online(){ return navigator.onLine !== false; },
-  async getKV(k){ if (this.idb) { try { return await this.tx("kv","readonly",st=>st.get(k)); } catch(e) {} } return this.kv.get(k); },
-  async setKV(k, v){ this.kv.set(k, v); if (this.idb) { try { await this.tx("kv","readwrite",st=>st.put(v,k)); } catch(e) {} } },
-  async list(){ return this.idb ? await this.tx("records","readonly",st=>st.getAll()) : [...this.mem.values()]; },
+  async getKV(k){ if (!this.broken) { try { return await this.tx("kv","readonly",st=>st.get(k)); } catch(e) {} } return this.kv.get(k); },
+  async setKV(k, v){ this.kv.set(k, v); if (!this.broken) { try { await this.tx("kv","readwrite",st=>st.put(v,k)); } catch(e) {} } },
+  async list(){ return this.broken ? [...this.mem.values()] : await this.tx("records","readonly",st=>st.getAll()); },
   async put(rec){
     const clean = JSON.parse(JSON.stringify(rec));
-    if (this.idb) await this.tx("records","readwrite",st=>st.put(clean)); else this.mem.set(rec.key, clean);
+    if (this.broken) this.mem.set(rec.key, clean); else await this.tx("records","readwrite",st=>st.put(clean));
     return clean;
   },
   async syncPending(){ return []; },
-  async del(key){ if (this.idb) return await this.tx("records","readwrite",st=>st.delete(key)); this.mem.delete(key); },
+  async del(key){ if (!this.broken) return await this.tx("records","readwrite",st=>st.delete(key)); this.mem.delete(key); },
   pkey(p){ return p.id ? "c:"+p.id : "l:"+p.local; },
   async addPhoto(blob){
     let p = null;
     if (this.assets && this.online()) { try { const r = await timeout(this.assets.upload(blob,{type:"image/jpeg"}), 25000); p = {id:r.id}; } catch(e) {} }
-    if (!p) { const k = newKey(); if (this.idb) { try { await this.tx("photos","readwrite",s=>s.put(blob,k)); } catch(e) {} } p = {local:k}; }
+    if (!p) { const k = newKey(); if (!this.broken) await this.tx("photos","readwrite",s=>s.put(blob,k)); p = {local:k}; }
     this.blobs.set(this.pkey(p), blob);
     return p;
   },
@@ -1413,7 +1437,7 @@ const Store = {
     let b = null;
     if (p.id) { try { const r = await fetch("/_blob/"+p.id); if (r.ok) b = await r.blob(); } catch(e) {}
       if (!b) b = await new Promise(res=>{ const im=new Image(); im.onload=()=>{ const c=document.createElement("canvas"); c.width=im.naturalWidth; c.height=im.naturalHeight; c.getContext("2d").drawImage(im,0,0); c.toBlob(res,"image/jpeg",.9); }; im.onerror=()=>res(null); im.src="/_blob/"+p.id; }); }
-    else if (this.idb) { try { b = await this.tx("photos","readonly",s=>s.get(p.local)); } catch(e) {} }
+    else if (!this.broken) { try { b = await this.tx("photos","readonly",s=>s.get(p.local)); } catch(e) {} }
     if (b) this.blobs.set(k,b);
     return b || null;
   },
@@ -1428,7 +1452,7 @@ const Store = {
   async delPhoto(p){
     this.blobs.delete(this.pkey(p));
     if (p.id && this.assets) { try { await this.assets.delete(p.id); } catch(e) {} }
-    else if (p.local && this.idb) { try { await this.tx("photos","readwrite",s=>s.delete(p.local)); } catch(e) {} }
+    else if (p.local && !this.broken) { try { await this.tx("photos","readwrite",s=>s.delete(p.local)); } catch(e) {} }
   },
 };
 
@@ -1437,6 +1461,36 @@ let specExact = false;
 let aiWhy = {};
 let records = [], cur = null, curIsNew = false, curAdded = [], aiFilled = new Set(), specSugg = [];
 let aiCtl = null, dirty = false;
+/* Work in progress is saved at once after every tap and keystroke, into the phone's quick storage (it survives even an
+   instant reload) and into the main storage, so a reload (low memory, camera, network change) never loses what was entered. */
+let draftSig = "";
+function draftNow(){
+  if (!cur || !dirty) return null;
+  const d = {rec:cur, isNew:curIsNew, added:curAdded, step, ai:[...aiFilled], why:aiWhy, mine:[...lkMine], at:Date.now()};
+  const sig = JSON.stringify(d.rec)+step; if (sig===draftSig) return null; draftSig = sig;
+  try { localStorage.setItem(NS+"draft", JSON.stringify(d)); } catch(e) {}
+  return d;
+}
+async function saveDraft(){ const d = draftNow(); if (d) { try { await Store.setKV("draft", JSON.parse(JSON.stringify(d))); } catch(e) {} } }
+function clearDraft(){ draftSig = ""; try { localStorage.removeItem(NS+"draft"); } catch(e) {} Store.setKV("draft", null).catch(()=>{}); }
+setInterval(saveDraft, 1000);
+document.addEventListener("input", () => saveDraft());
+document.addEventListener("click", () => setTimeout(saveDraft, 0));
+document.addEventListener("pointerup", () => setTimeout(saveDraft, 50));   // after each pin or drawing stroke on the plan
+document.addEventListener("visibilitychange", () => { if (document.visibilityState==="hidden") saveDraft(); });
+window.addEventListener("pagehide", () => saveDraft());
+async function restoreDraft(){
+  let d = await Store.getKV("draft"), q = null;
+  try { q = JSON.parse(localStorage.getItem(NS+"draft")||"null"); } catch(e) {}
+  if (q && q.rec && (!d || !d.rec || (q.at||0) >= (d.at||0))) d = q;   // the newer of the two copies
+  if (!d || !d.rec || !d.rec.key) return false;
+  openEdit(d.isNew ? null : d.rec);
+  cur = d.rec; curIsNew = !!d.isNew; curAdded = d.added || []; aiFilled = new Set(d.ai||[]); aiWhy = d.why || {}; lkMine = new Set(d.mine||[]); dirty = true;
+  setTemplate(cur.tpl || ""); step = Math.min(d.step||0, STEPS.length-1);
+  renderTplPick(); renderPhotos(); renderForm(); show("edit");
+  toast("Your unsaved asset was kept. Carry on where you left off.");
+  return true;
+}
 
 const missing = r => defsOf(r).req.filter(k => !String(r[k]||"").trim());
 const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => Fr[k] && !String(r[k]??"").trim()); };
@@ -1743,12 +1797,12 @@ async function addFiles(fileList){
   setAi({busy:true,msg:"Saving photo…"});
   const added = [];
   for (const f of files) {
-    try { const b = await shrink(f); const p = await Store.addPhoto(b); cur.photos.push(p); curAdded.push(p); added.push(p); dirty = true; }
+    try { const b = await shrink(f); const p = await Store.addPhoto(b); cur.photos.push(p); curAdded.push(p); added.push(p); dirty = true; saveDraft(); }
     catch(e) { toast("That file could not be read as a photo."); }
   }
   renderPhotos();
   if (!added.length) return setAi(null);
-  if (!Store.idb && added.some(p=>p.local)) toast("Photos can't be kept on this device. Export before closing the page.");
+  if (Store.broken && added.some(p=>p.local)) toast("Photos can't be kept on this device. Export before closing the page.");
   if (!cur.barcode) { const code = await detectBarcode(await Promise.all(added.map(p=>Store.photoBlob(p))));   // every photo is checked for a bar code
     if (code) { cur.barcode = code; aiFilled.add("barcode"); const asId = findAssetId(code) || (ANY_ID && /^[A-Z0-9][A-Z0-9.\-\/]{3,19}$/i.test(code) && /\d{3}/.test(code) && !/^\d{12,14}$/.test(code) ? code.toUpperCase() : ""); if (asId && !cur.id) { cur.id = asId; aiFilled.add("id"); aiWhy.id = "from the bar code"; } toast("Bar code read: "+code); if (runLookups()) renderForm(); lkAsk(); } }
   if (reader==="online" && onlineOk()) {   // people often take several photos in a row: read them together, once
@@ -2401,7 +2455,7 @@ async function saveCur(){
   rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || "";
   rec.updatedAt = new Date().toISOString();
   try {
-    rec = await Store.put(rec);
+    rec = await Store.put(rec); clearDraft();
     const i = records.findIndex(r=>r.key===rec.key); if (i>=0) records[i] = rec; else records.push(rec);
     removed.forEach(p=>Store.delPhoto(p));
     if (aiCtl) aiCtl.abort();
@@ -2417,20 +2471,20 @@ async function saveCur(){
         el("button",{type:"button",class:"btn primary block",onclick:()=>{ close(); openEdit(null); }}, "Add the next asset"),
         el("button",{type:"button",class:"btn block",text:"Back to the list",onclick:close})); });
   } catch(e) {
-    toast(e && e.code==="quota_exceeded" ? "Storage is full. Export and clear the list, then save again." : "Could not save. Check your connection and tap Save again.");
+    toast(e && e.code==="quota_exceeded" ? "Storage is full. Export and clear the list, then save again." : "Could not save just now. Your entry is kept; tap Save again.");
   } finally { btn.disabled = false; btn.textContent = "Save"; $("btn-next").disabled = false; }
 }
 async function leaveEdit(){
   if (dirty && !(await confirmSheet("Discard changes?","This asset has changes that are not saved.","Discard",true))) return;
   if (aiCtl) aiCtl.abort();
   curAdded.forEach(p=>Store.delPhoto(p));
-  cur = null; show("list");
+  cur = null; dirty = false; clearDraft(); show("list");
 }
 async function deleteCur(){
   if (!(await confirmSheet("Delete this asset?","The asset and its photos are removed for good.","Delete",true))) return;
-  await arcAdd([cur]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete. Check your connection and try again."); }
+  await arcAdd([cur]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
   (cur.photos||[]).concat(cur._removed||[]).forEach(p=>Store.delPhoto(p));
-  records = records.filter(r=>r.key!==cur.key); cur = null; renderList(); show("list"); toast("Asset deleted.");
+  records = records.filter(r=>r.key!==cur.key); cur = null; dirty = false; clearDraft(); renderList(); show("list"); toast("Asset deleted.");
 }
 
 /* ---------- export ---------- */
@@ -2546,7 +2600,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "3 Dec 2026, build 10";
+const APP_VERSION = "6 Dec 2026, build 11";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
@@ -2700,10 +2754,11 @@ for (const id of ["in-cam","in-gal"]) $(id).addEventListener("change", e => { co
 
 async function loadRecords(){
   const b = $("banner");
-  try { records = (await Store.list()).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))); b.hidden = true;
+  try { let got; try { got = await Store.list(); } catch(e) { await new Promise(r=>setTimeout(r,800)); Store.idb = null; got = await Store.list(); }
+    records = got.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))); b.hidden = true;
     if (Store.cloudDown) { b.hidden = false; b.className = "banner"; b.replaceChildren("No connection. Only assets waiting on this phone are shown; new ones are kept here until you are back online. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
     else doSync(false); }
-  catch(e) { b.hidden = false; b.className = "banner bad"; b.replaceChildren("Your saved assets could not be loaded. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
+  catch(e) { b.hidden = false; b.className = "banner bad"; b.replaceChildren("Your saved assets could not be opened just now. They are still on this phone. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
   renderList();
 }
 let syncing = false;
@@ -2770,8 +2825,9 @@ async function boot(){
   booted = true;
   setTemplate(""); show("list"); renderReader();
   await loadRecords();
+  let restored = false; try { restored = await restoreDraft(); } catch(e) {}
   setTimeout(() => { getOcr().catch(()=>{}); }, 2500);
-  maybeInstallPopup().then(maybeBioOffer, maybeBioOffer); setTimeout(() => Maps.prefetch(), 4000);   // have the on-phone reader ready before it is needed
+  if (!restored) maybeInstallPopup().then(maybeBioOffer, maybeBioOffer); setTimeout(() => Maps.prefetch(), 4000);   // have the on-phone reader ready before it is needed
 }
 // Offer the fingerprint lock once (it can be turned on or off any time in Setup)
 async function maybeBioOffer(){
