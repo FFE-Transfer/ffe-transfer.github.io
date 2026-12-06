@@ -235,6 +235,13 @@ body.mapfull{overflow:hidden}
 .csum{display:grid;gap:8px}
 .crow{display:flex;gap:10px;align-items:center;text-align:left;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font:inherit;color:var(--ink)}
 .crow.todo{border-color:var(--warn);background:var(--warn-soft)} .crow b{font-weight:700}
+.tplinfo{flex-basis:100%;width:100%;font-size:16px;font-weight:600;margin-top:6px;line-height:1.35}
+.dims{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.dimbox{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:16px}
+.dimbox input{width:100%;min-height:52px;font-size:19px;text-align:center}
+.dimbox small{font-weight:500;font-size:13px;opacity:.7;text-align:center}
+.samebtn{margin:0 0 8px;min-height:52px;font-size:17px;white-space:normal;text-align:left}
+.ydot{width:14px;height:14px;border-radius:50%;background:var(--warn);flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){#form.slide-r,#form.slide-l,.qcard.in-r,.qcard.in-l,.qcard.shake{animation:none}}
 select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .itemcard{display:flex;gap:12px;align-items:flex-start;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--sunk)}
@@ -461,7 +468,7 @@ let STEP_LAYOUT = [
   {id:"more",t:"Other",h:"Other details",sub:"Optional. Fill in what you know.",rest:true}];
 let LOCAL_TAG = ["position","parent","warrStart","warrEnd"];   // fields marked as local additions (not checked by the target system)
 let PICKERS = {};
-let TPL_RULES = [];
+let TPL_RULES = [], DIMS = [];
 let ONLINE_OCR = true, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = null, COPY = {}, MAXBTN = 99, OCR_SNAP = [], OCR_DICT = null, INSTALL_POPUP = false, OPT_LABELS = {}, RECOMMENDED = [];   // ITEM_ART: {key, codeKey, groupKey, bgKey} shows a drawing of the chosen item   // list name -> {title, strip, ph, hint, free}: overrides how a list's search sheet is worded
 let TEXT = {
   appName:"FFE Transfer List Data Capture", subtitle:"Transfer List Data Capture \u00b7 PMBH", target:"AFM", recordCol:"CSTDCRECORDIDTX",
@@ -478,7 +485,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -761,6 +768,9 @@ function runLookups(){
     if (String(cur[k]||"").trim() && !aiFilled.has(k)) continue;
     if (cur[k]!==v || aiWhy[k]!==why[k]) { cur[k] = v; aiFilled.add(k); aiWhy[k] = why[k]; lkMine.add(k); changed = true; }
   }
+  // "RH006 4 BED ROOM" in the room number box: the number is RH006, the rest belongs in the room name
+  if (TEXT.roomSplit) { const m = String(cur.roomNo||"").trim().match(/^([A-Z]{2,3})\s*-?\s*(\d{1,3}[A-Z]?)\s+(\S.*)$/i);
+    if (m) { if (!String(cur.roomName||"").trim()) { cur.roomName = cur.roomNo.trim(); aiFilled.add("roomName"); aiWhy.roomName = aiWhy.roomNo || "from the room number"; } cur.roomNo = (m[1]+m[2]).toUpperCase(); changed = true; } }
   if (changed) { dirty = true; if (!cur.nameManual) cur.name = buildName(cur); }
   if (autoTpl()) changed = true;
   return changed;
@@ -1003,9 +1013,9 @@ function renderCards(st, panel){
   if (S.pos>=n) {   // summary: every answer, the ones left for later, tap to reopen
     const list = el("div",{class:"csum"});
     fs.forEach((k,i) => { const v = String(cur[k]??"").trim(), lab = OPT_LABELS[v] ? OPT_LABELS[v][0] : v;
-      list.append(el("button",{type:"button",class:"crow"+(v?"":" todo"),onclick:()=>{ S.pos = i; renderForm(); }}, el("span",{class:"grow",text:F[k].label.replace(/ \(out of 10\)$/,"")}), el("b",{text: v ? lab : (S.later.has(k) ? "Come back to this" : "Not answered")}))); });
-    const left = fs.filter(k => !String(cur[k]??"").trim()).length;
-    panel.append(el("div",{class:"note",style:"margin:0 0 8px",text: left ? left+" still to answer. Tap one to open it." : "All answered. Tap one to change it, or go to the next step."}), list);
+      list.append(el("button",{type:"button",class:"crow"+(v ? "" : F[k].req ? " todo" : " blank"),onclick:()=>{ S.pos = i; renderForm(); }}, el("span",{class:"grow",text:F[k].label.replace(/ \(out of 10\)$/,"")}), v ? el("b",{text:lab}) : F[k].req ? el("b",{text:"Not answered"}) : el("span",{class:"ydot","aria-label":"Not filled in"}))); });
+    const left = fs.filter(k => F[k].req && !String(cur[k]??"").trim()).length;
+    panel.append(el("div",{class:"note",style:"margin:0 0 8px",text: left ? left+" still to answer. Tap one to open it." : "Tap one to change it, or go to the next step."}), list);
     return;
   }
   const k = fs[S.pos], v = String(cur[k]??"").trim(), single = F[k].type==="select", myPos = S.pos, myStep = step;
@@ -1026,7 +1036,7 @@ function renderCards(st, panel){
   const last = S.pos===n-1;
   panel.append(card, el("div",{class:"row2 cbtns"},
     el("button",{type:"button",class:"btn",disabled:S.pos===0,onclick:()=>go(-1)}, "‹ Previous"),
-    single ? el("button",{type:"button",class:"btn",onclick:()=>go(0)}, last ? "Skip, see all ›" : "Skip for now ›")
+    single ? el("button",{type:"button",class:"btn",onclick:()=>go(0)}, last ? "Skip, see all ›" : "Skip ›")
            : el("button",{type:"button",class:"btn primary",onclick:()=>go(1)}, last ? "Done ›" : "Next ›")));
 }
 let cardsAnim = "";
@@ -1074,7 +1084,8 @@ const planName = id => { const p = MAPS && MAPS.plans.find(p => p.id===id); retu
 const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", name:r.name||"", ics:r.icsCode||"", icsName:r.icsName||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
 async function arcGet(){ if (!MV_ARC) MV_ARC = (await Store.getKV("marksArc")) || []; return MV_ARC; }
 async function arcMerge(list){ const a = (await arcGet()).slice(); let n = 0;
-  for (const e of list) { if (!e || !e.key || !e.loc || !e.loc.m || !e.loc.m.length) continue; const i = a.findIndex(x => x.key===e.key);
+  for (const e of list) { if (!e || !e.key || !e.loc || !e.loc.m || !e.loc.m.length) continue;
+    let i = a.findIndex(x => x.key===e.key); if (i<0 && e.id) i = a.findIndex(x => x.id && lkNorm(x.id)===lkNorm(e.id));   // same asset in two batches: keep the newer mark
     if (i<0) { a.push(e); n++; } else if (String(e.at||"") >= String(a[i].at||"")) a[i] = e; }
   MV_ARC = a; await Store.setKV("marksArc", a); return n; }
 const arcAdd = list => arcMerge(list.filter(hasMarks).map(arcEntry)).catch(() => 0);
@@ -1110,14 +1121,19 @@ function renderMap(form){
     el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     full);
   const wrap = el("div",{class:"mapwrap"}, tools, cv);
-  const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",style:"flex:1"});
-  const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans."); if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y); flash = [s.x, s.y, Date.now()]; draw(); };
+  const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p).sort().map(c => el("option",{value:c})));
+  const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:roomCode(cur.roomNo)||cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
+  const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans. Check the number, or zoom in and find it."); mv.shown = s;
+    if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y, roomK()); flash = [s.x, s.y, Date.now()]; showPinHere(); draw(); };
+  const pinHere = el("button",{type:"button",class:"btn primary block",hidden:true,style:"margin-top:8px"});
+  const showPinHere = () => { const s = mv.shown; if (!s || s.p!==mv.p) { pinHere.hidden = true; return; } pinHere.hidden = false; pinHere.textContent = "Put this asset in room "+s.c;
+    pinHere.onclick = async () => { await addMark({t:"pin", x:s.x, y:s.y}); pinHere.hidden = true; status.textContent = "Pinned in room "+s.c+". Tap Pin and tap the plan to place it more exactly."; }; };
   room.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); goRoom(); } });
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
   const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
   imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { const n = await importMarks(f); toast(n ? n+" earlier mark(s) added to the plans." : "No new marks in that file."); draw(); } catch(e) { toast("That file has no marks from this app."); } };
   panel.append(plans, status, wrap,
-    el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")),
+    el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, dl, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")), pinHere,
     el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
     el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Add marks from an earlier plan PDF"), imp);
 
@@ -1127,13 +1143,14 @@ function renderMap(form){
   const clampView = () => { if (!P || !cw) return; const kmin = fitK()*0.9, kmax = Math.max(8, kmin*40); mv.k = Math.min(kmax, Math.max(kmin, mv.k));
     const pw = W()*mv.k, ph = H()*mv.k, m = 60;
     mv.tx = pw<cw ? (cw-pw)/2 : Math.min(m, Math.max(cw-pw-m, mv.tx)); mv.ty = ph<ch ? (ch-ph)/2 : Math.min(m, Math.max(ch-ph-m, mv.ty)); };
+  const roomK = () => Math.min(cw, ch)/95;   // about one room across the map
   const focusOn = (x, y, k) => { mv.k = k || Math.max(mv.k, fitK()*6); mv.tx = cw/2 - x*W()*mv.k; mv.ty = ch/2 - y*H()*mv.k; clampView(); draw(); };
   const toWorld = (sx, sy) => [(sx-mv.tx)/mv.k/W(), (sy-mv.ty)/mv.k/H()];
   const changed = text => { dirty = true; if (text) status.textContent = text; else status.textContent = hasMarks(cur) ? (cur.loc.m.length===1 ? "1 mark" : cur.loc.m.length+" marks")+" on "+planName(cur.loc.p)+". Tentative spot only." : "No marks yet."; renderStepper(); draw(); };
   const others2 = () => { if (!mv.others) return [];
     const live = records.filter(r => r.key!==cur.key && hasMarks(r) && r.loc.p===mv.p).map(r => ({e:arcEntry(r), c:"#2b6fd6"}));
-    const keys = new Set(records.map(r => r.key));
-    const arc = (MV_ARC||[]).filter(a => !keys.has(a.key) && a.loc && a.loc.p===mv.p).map(a => ({e:a, c:"#7b8794", old:true}));
+    const keys = new Set(records.map(r => r.key)), ids = new Set(records.map(r => lkNorm(r.id)).filter(Boolean));
+    const arc = (MV_ARC||[]).filter(a => !keys.has(a.key) && !(a.id && ids.has(lkNorm(a.id))) && a.loc && a.loc.p===mv.p).map(a => ({e:a, c:"#7b8794", old:true}));
     return arc.concat(live); };
   const draw = () => { if (raf) return; raf = requestAnimationFrame(paint); };
   function paint(){ raf = 0; if (!cw) return;
@@ -1150,7 +1167,7 @@ function renderMap(form){
     ctx.imageSmoothingQuality = "high";
     layer(0); if (L>0) { if (L>1) layer(L-1); layer(L); }
     for (const o of others2()) marks(o.e.loc, o.c, o.old ? 0.55 : 0.8, o.e.id || o.e.serial || o.e.name, false);
-    if (hasMarks(cur) && cur.loc.p===mv.p) marks(cur.loc, "#e0383e", 1, cur.id || "This asset", true);
+    if (hasMarks(cur) && cur.loc.p===mv.p) marks(cur.loc, "#e0383e", 1, cur.id || cur.serial || "", true);
     if (stroke && stroke.length>1) { ctx.strokeStyle = "#e0383e"; ctx.lineWidth = 3; ctx.beginPath(); stroke.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); }
     if (flash && Date.now()-flash[2] < 2500) { const sx = mv.tx+flash[0]*W()*mv.k, sy = mv.ty+flash[1]*H()*mv.k, t = (Date.now()-flash[2])/2500;
       ctx.strokeStyle = "rgba(255,170,0,"+(1-t)+")"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, 14+30*t, 0, 7); ctx.stroke(); draw(); }
@@ -1160,12 +1177,12 @@ function renderMap(form){
     const S = ([x,y]) => [mv.tx+x*W()*mv.k, mv.ty+y*H()*mv.k];
     for (const m of loc.m) {
       if (m.t==="path" && m.pts && m.pts.length>1) { ctx.lineWidth = mine ? 3 : 2.2; ctx.setLineDash(mine ? [] : [6,4]); ctx.beginPath(); m.pts.forEach((p,i) => { const [sx,sy] = S(p); i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); ctx.setLineDash([]); }
-      else if (m.t==="pin") { const [sx,sy] = S([m.x,m.y]), r = mine ? 9 : 7;
-        ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(sx-r*0.75, sy-r*1.6); ctx.arc(sx, sy-r*2, r, Math.PI*0.8, Math.PI*0.2); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(sx, sy-r*2, r*0.38, 0, 7); ctx.fill(); ctx.fillStyle = col;
-        if (m.auto) { ctx.setLineDash([4,3]); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 16, 0, 7); ctx.stroke(); ctx.setLineDash([]); } } }
+      else if (m.t==="pin") { const [sx,sy] = S([m.x,m.y]), r = mine ? 11 : 8;   // a target: ring and centre dot, the centre is the spot
+        ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.beginPath(); ctx.arc(sx, sy, r+2, 0, 7); ctx.fill(); ctx.fillStyle = col;
+        ctx.lineWidth = mine ? 3 : 2.2; if (m.auto) ctx.setLineDash([4,3]); ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(sx, sy, mine ? 3.5 : 2.6, 0, 7); ctx.fill(); } }
     const c = locCentre(loc); if (c && label && (mine || mv.k > fitK()*2.5)) { const [sx,sy] = S(c); ctx.font = (mine ? "700 13px " : "600 11px ")+"'Public Sans',system-ui,sans-serif";
-      const t = String(label).slice(0,24), w = ctx.measureText(t).width; ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.fillRect(sx+12, sy-8, w+8, 17); ctx.fillStyle = col; ctx.fillText(t, sx+16, sy+5); }
+      const t = String(label).slice(0,24), w = ctx.measureText(t).width; ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.fillRect(sx+14, sy-8, w+8, 17); ctx.fillStyle = col; ctx.fillText(t, sx+18, sy+5); }
     ctx.restore(); }
 
   // gestures: one finger moves (or pins, or draws), two fingers pinch to zoom
@@ -1203,8 +1220,8 @@ function renderMap(form){
   arcGet().then(draw, () => {});
   if (!msg) status.textContent = hasMarks(cur) ? (cur.loc.m.length===1 ? "1 mark" : cur.loc.m.length+" marks")+" on "+planName(cur.loc.p)+". Tentative spot only." : "";
   Maps.plan(mv.p).then(p => { if (MV!==mv || !cv.isConnected) return; P = p; mv.lastPlan = mv.p; const first = !mv.k; size();
-    if (first) { mv.k = fitK(); clampView(); const f = mv.focus || (hasMarks(cur) && cur.loc.p===mv.p ? locCentre(cur.loc) : null); mv.focus = null; if (f) focusOn(f[0], f[1], fitK()*5); }
-    draw(); }).catch(() => { status.textContent = "This plan has not downloaded yet. Connect to the internet once with the app open, then come back to this step."; });
+    if (first) { mv.k = fitK(); clampView(); const f = mv.focus || (hasMarks(cur) && cur.loc.p===mv.p ? locCentre(cur.loc) : null); mv.focus = null; if (f) focusOn(f[0], f[1], roomK()); }
+    showPinHere(); draw(); }).catch(() => { status.textContent = "This plan has not downloaded yet. Connect to the internet once with the app open, then come back to this step."; });
 }
 
 /* PDF of each plan with the assets on it: a symbol, number, Asset ID and short dRofus name at each spot,
@@ -1228,11 +1245,11 @@ async function planPdfs(){
   if (!MAPS) return [];
   await loadPdfLib(); const {PDFDocument, rgb, StandardFonts, PDFName, PDFHexString} = PDFLib;
   const COL = {ipu:rgb(0.11,0.38,0.78), emd:rgb(0.8,0.13,0.15), mat:rgb(0.55,0.2,0.66)}, OLD = rgb(0.5,0.54,0.58);
-  const keys = new Set(records.map(r => r.key)), items = [];
+  const keys = new Set(records.map(r => r.key)), ids = new Set(records.map(r => lkNorm(r.id)).filter(Boolean)), items = [];
   records.forEach((r,i) => { let loc = hasMarks(r) ? r.loc : null, room = false;
     if (!loc) { const s = roomSpot(r.roomNo); if (s) { loc = {p:s.p, m:[{t:"pin",x:s.x,y:s.y,auto:1}]}; room = true; } }
     if (loc) items.push({e:arcEntry(Object.assign({}, r, {loc})), n:String(i+1).padStart(3,"0"), live:true, room}); });
-  (await arcGet()).filter(a => !keys.has(a.key) && a.loc && a.loc.m && a.loc.m.length).forEach((a,i) => items.push({e:a, n:"E"+(i+1), live:false}));
+  (await arcGet()).filter(a => !keys.has(a.key) && !(a.id && ids.has(lkNorm(a.id))) && a.loc && a.loc.m && a.loc.m.length).forEach((a,i) => items.push({e:a, n:"E"+(i+1), live:false}));
   const out = [];
   for (const p of MAPS.plans) {
     const on = items.filter(it => it.e.loc.p===p.id); if (!on.length) continue;
@@ -1318,7 +1335,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-03-1619";
+const PACK_VERSION = "2026-12-07-1040";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1603,13 +1620,15 @@ function openEdit(rec){
   setAi(null); renderTplPick(); renderPhotos(); renderForm(); show("edit");
 }
 function renderTplPick(){
-  const box = $("tplpick"); box.replaceChildren(el("span",{class:"lab",text:"Asset category"}));
+  const box = $("tplpick"); box.replaceChildren(el("span",{class:"lab",text:TEXT.tplLabel||"Asset category"}));
   for (const t of PACK.templates) box.append(el("button",{type:"button",class:"optb","aria-pressed":cur.tpl===t.id?"true":"false",text:t.title,onclick:()=>{
     if (cur.tpl===t.id) return;
     cur.tpl = t.id; cur._tplManual = true; setTemplate(t.id); try { localStorage.setItem(NS+"tpl", t.id); } catch(e) {}
     specSugg = []; dirty = true; if (!cur.nameManual) cur.name = buildName(cur);
     if (aiFilled.has("cls")) { delete cur.cls; aiFilled.delete("cls"); }
     renderTplPick(); renderForm(); autoClass(); if (cur.make || cur.model) queueSugg(); }}));
+  if (TEXT.tplInfo) { const bits = [cur.building ? cur.building+" building" : (TEXT.tplInfo[cur.tpl]||""), cur.roomName || cur.roomNo ? "Room: "+(cur.roomName || cur.roomNo) : ""].filter(Boolean);
+    box.append(el("div",{class:"tplinfo",text: bits.join("  ·  ") || "The building and room come from the room number (Where step)."})); }
 }
 function stepState(i){
   const st = STEPS[i]; if (st.id==="photo") return cur.photos.length ? "done" : ""; if (st.map) return hasMarks(cur) ? "done" : "";
@@ -1672,6 +1691,16 @@ function fieldNode(k){
     const show = v => { const d = parseDuration(v); note.className = "fnote "+(v.trim() ? (d?"ok":"bad") : ""); note.textContent = !v.trim() ? "" : d ? "Saved as "+sayDuration(d) : "Not understood. Try 10 years, 18 months or 2 years 6 months."; };
     const inp = el("input",{id,type:"text",autocomplete:"off",placeholder:"e.g. 10 years",oninput:e=>{ set(e.target.value); show(e.target.value); }});
     inp.value = cur[k]||""; ctl = el("div",{}, inp, note); show(inp.value);
+  } else if (DIMS.includes(k)) {
+    const part = (re) => { const m = String(cur[k]||"").match(re); return m ? m[1] : ""; };
+    const v0 = String(cur[k]||""), plain = v0.match(/^\s*(\d+)\s*[x×*]\s*(\d+)\s*[x×*]\s*(\d+)/i);
+    const val = {w: plain ? plain[1] : part(/(\d+(?:\.\d+)?)\s*W\b/i), d: plain ? plain[2] : part(/(\d+(?:\.\d+)?)\s*D\b/i), h: plain ? plain[3] : part(/(\d+(?:\.\d+)?)\s*H\b/i)};
+    const out = el("div",{class:"fnote ok"});
+    const write = () => { const t = [["w","W"],["d","D"],["h","H"]].filter(([a]) => val[a]).map(([a,b]) => val[a]+" "+b).join(" x "); set(t ? t+" mm" : ""); out.textContent = t ? "Goes in the sheet as: "+t+" mm" : ""; };
+    const box = (a, label) => { const i = el("input",{id:a==="w"?id:id+"-"+a,type:"number",inputmode:"numeric",min:"0",step:"1",placeholder:"mm",value:val[a],oninput:e=>{ val[a] = e.target.value.replace(/[^\d.]/g,""); write(); }});
+      return el("label",{class:"dimbox"}, el("span",{text:label}), i, el("small",{text:"mm"})); };
+    ctl = el("div",{}, el("div",{class:"dims"}, box("w","Width"), box("d","Depth"), box("h","Height")), out);
+    if (cur[k]) out.textContent = "Goes in the sheet as: "+cur[k];
   } else if (f.type==="textarea") {
     ctl = el("textarea",{id,maxlength:f.max,oninput:e=>set(e.target.value)}); ctl.value = cur[k]||"";
   } else if (f.type==="pick") {
@@ -1689,7 +1718,11 @@ function fieldNode(k){
   if (k==="spec") {
     const box = el("div",{class:"sugg",id:"spec-sugg"}); node.append(box); fillSugg(box);
   }
-  if (ITEM_ART && k===ITEM_ART.key) { const c = itemCard(); if (c) node.append(c); node.append(itemSugg(k)); }
+  if (ITEM_ART && k===ITEM_ART.key) {
+    const nm = String(cur.name||"").trim(), same = nm && (PACK.lists[F[k].src || "ics"] || PACK.lists.ics || []).find(o => String(o.n||"").trim().toUpperCase()===nm.toUpperCase());
+    if (same && String(cur[k]||"").trim().toUpperCase()!==nm.toUpperCase()) node.insertBefore(el("button",{type:"button",class:"btn block samebtn",onclick:()=>pickItem(k, same)}, "Same as Asset name: "+same.n), ctl);
+    else if (same) node.insertBefore(el("div",{class:"fnote ok",text:"Same as Asset name"}), ctl);
+    const c = itemCard(); if (c) node.append(c); node.append(itemSugg(k)); }
   if (k==="barcode" || k==="id") {   // scan button beside the box
     const inp = node.querySelector("input"), row = el("div",{class:"inrow"}); inp.replaceWith(row); row.append(inp);
     const sb = el("button",{type:"button",class:"btn","aria-label":"Scan with the camera",onclick:()=>openScanner(k)}); sb.insertAdjacentHTML("beforeend", UI.scan); sb.append("Scan"); row.append(sb);
@@ -1746,7 +1779,7 @@ async function updateSugg(){
 function renderForm(){
   const form = $("form"), st = STEPS[step];
   const open = new Set([...form.querySelectorAll("details[open]")].map(d=>d.dataset.t));
-  form.replaceChildren(); renderStepper();
+  form.replaceChildren(); renderStepper(); if (TEXT.tplInfo) renderTplPick();
   $("edit-title").textContent = cur.name || (curIsNew ? "New asset" : "Edit asset");
   $("edit-sub").textContent = TPL.title+(curIsNew ? " · new asset" : " · asset "+String(records.findIndex(r=>r.key===cur.key)+1).padStart(3,"0"));
   $("step-photo").hidden = st.id!=="photo";
@@ -2592,7 +2625,7 @@ function openExport(){
         el("pre",{class:"tree",text:usedTemplates().map(t=>"├─ "+t.title+" (Excel)\n").join("")+(MAPS ? "├─ AFM plans/ (PDF, item locations)\n" : "")+"└─ Photos/\n   ├─ 001 <asset name> - <space ID>/\n   └─ …"}), b1),
       MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF with the assets marked: symbol, number, Asset ID and short dRofus name. Assets with no mark go at their room. Earlier batches show in grey."}),
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
-      el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per asset category, in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
+      el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per "+(TEXT.tplLabel||"asset category").toLowerCase()+", in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
       el("div",{class:"opt"}, el("h3",{text:"Clear the list"}), el("p",{text:"Once the file is safely on your PC, remove these assets and photos from this phone to start the next batch."}),
         el("button",{type:"button",class:"btn danger block",text:"Delete all "+records.length+" assets",onclick:async()=>{ close(); if (!(await confirmSheet("Delete all assets?","All "+records.length+" assets and their photos are removed for good. Do this only after the export is saved.","Delete all",true))) return;
@@ -2600,7 +2633,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "6 Dec 2026, build 11";
+const APP_VERSION = "7 Dec 2026, build 12";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
