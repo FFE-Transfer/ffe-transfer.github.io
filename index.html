@@ -883,7 +883,44 @@ const ART = [
   [/^MACHINE: ice/, AS('<rect x="10" y="6" width="28" height="36" rx="2"/><path d="M10 18h28"/><rect x="15" y="24" width="7" height="7" rx="1"/><rect x="26" y="26" width="7" height="7" rx="1"/>')],
   [/^(TREADMILL|BICYCLE|ERGOMETER)/, AS('<path d="M6 36l30-6"/><path d="M36 30V12h4"/><rect x="34" y="8" width="8" height="5" rx="1"/><circle cx="8" cy="38" r="2"/><circle cx="34" cy="33" r="2"/>')],
   [/^(BATH|SINK|BASIN)/, AS('<path d="M6 22h36v6a10 10 0 0 1-10 10H16A10 10 0 0 1 6 28z"/><path d="M10 22V10a4 4 0 0 1 8 0"/><path d="M12 38l-2 4M36 38l2 4"/>')],
-  [/^(UPS|TRANSFORMER|COMPRESSOR|POWER SUPPLY|RCD)/, AS('<rect x="10" y="8" width="28" height="32" rx="2"/><path d="M26 14l-6 10h8l-6 10"/>')],
+  [/^(UPS|TRANSFORMER|COMPRESSOR|POWER SUPPLY|RCD)/, AS('<rect x="10" y="8" width="28" height="32" rx="2"/><path d="M26 14l-6 10h8l-6 10"/>')],  [/^(SHELVING|BOOKCASE)/, AS('<path d="M10 6v36M38 6v36M10 12h28M10 22h28M10 32h28M10 41h28"/><path d="M14 9h4v3h-4zM24 18h6v4h-6zM15 27h8v5h-8z"/>')],
+  [/^(BIN|BUCKET)\b/, AS('<path d="M12 14h24l-3 26H15z"/><path d="M10 14h28M20 10h8v4M20 20v14M28 20v14"/>')],
+  [/^DISPENSER/, AS('<rect x="14" y="8" width="20" height="28" rx="3"/><path d="M22 36v4h4v-4M18 14h12M20 22h8"/>')],
+  [/^(MACHINE|PROCESSOR|SYSTEM|CONTROL UNIT|UNIT|SERVICE UNIT|ACRYLISER|MOULDER|STILL)\b/, AS('<rect x="8" y="12" width="32" height="26" rx="2"/><rect x="13" y="17" width="12" height="8"/><circle cx="32" cy="21" r="2"/><path d="M13 31h22M12 38v3M36 38v3"/>')],
+  [/^(BRACKET|HOLDER|HANGER)/, AS('<path d="M10 8v32"/><path d="M10 14h18v6M10 30h22"/><path d="M28 20l-4 4M32 30v6"/>')],
+  [/^(DEVICE|METER|TESTER|RECORDER|READER|CHARGER)/, AS('<rect x="13" y="8" width="22" height="32" rx="4"/><rect x="17" y="12" width="14" height="10" rx="1"/><circle cx="19" cy="30" r="1.8"/><circle cx="29" cy="30" r="1.8"/><path d="M20 35h8"/>')],
+  [/^RACK|^PALLET/, AS('<path d="M8 8h32v32H8z"/><path d="M8 18h32M8 28h32"/><path d="M14 12h6M14 22h6M14 32h6"/>')],
+  [/^(CAMERA|TELESCOPE)/, AS('<rect x="8" y="16" width="24" height="16" rx="2"/><path d="M32 20l8-4v16l-8-4"/><circle cx="16" cy="24" r="3"/><path d="M20 32v8M14 40h12"/>')],
+  [/^LASER/, AS('<rect x="8" y="14" width="22" height="14" rx="2"/><path d="M30 21h4M36 21h6M14 28v10M10 38h14"/><path d="M38 17l3-3M38 25l3 3"/>')],
+  [/^(COMPUTER|CONSOLE|VIEWER)/, AS('<rect x="6" y="8" width="30" height="20" rx="2"/><path d="M21 28v5M14 33h14"/><rect x="6" y="36" width="30" height="5" rx="1"/><rect x="38" y="16" width="6" height="25" rx="1"/>')],
+  [/^(STAND|IV STAND|IV POLE|FLOWCHART STAND)\b/, AS('<path d="M24 8v28M16 40l8-4 8 4"/><path d="M16 10h16"/>')],
+  [/^(PRINTER|PHOTOCOPIER|MULTIFUNCTION)/, AS('<path d="M14 14V6h20v8"/><rect x="6" y="14" width="36" height="16" rx="2"/><path d="M14 26h20v14H14z"/><path d="M18 32h12M18 36h8"/><circle cx="36" cy="20" r="1.5"/>')],
+  [/^LOCKER/, AS('<path d="M8 6h32v36H8zM24 6v36"/><path d="M12 10h8M28 10h8M12 13h8M28 13h8M20 24v3M28 24v3"/>')],
+  [/^TELEPHONE/, AS('<path d="M12 18c0-6 24-6 24 0v4h-6v-3h-12v3h-6z"/><path d="M14 24l-4 14h28l-4-14z"/><circle cx="24" cy="31" r="3"/>')],
+  [/^(MIXER|BLENDER|TOASTER|GRILL|OVEN)/, AS('<rect x="6" y="12" width="36" height="24" rx="2"/><rect x="11" y="17" width="20" height="14" rx="1"/><circle cx="37" cy="19" r="1.8"/><circle cx="37" cy="27" r="1.8"/><path d="M10 36v4M38 36v4"/>')],
+  [/^LOUNGE|^SOFA|^COUCH: lounge/, AS('<path d="M6 22h36v12H6z"/><path d="M10 22v-8h28v8"/><path d="M6 22v-4h4M42 22v-4h-4M8 34v4M40 34v4M24 22v12"/>')],
+  [/^(CLEANER|VACUUM|DRYER)/, AS('<rect x="14" y="20" width="20" height="16" rx="6"/><path d="M24 20V8h10"/><circle cx="18" cy="38" r="2.5"/><circle cx="30" cy="38" r="2.5"/>')],
+  [/^(COUNTER|CREDENZA)/, AS('<path d="M4 16h40v4H4z"/><path d="M6 20h36v20H6z"/><path d="M18 20v20M30 20v20M15 28v4M21 28v4"/>')],
+  [/^(MICROPHONE|SPEAKER)/, AS('<rect x="18" y="6" width="12" height="18" rx="6"/><path d="M14 18c0 6 4 10 10 10s10-4 10-10M24 28v10M16 40h16"/>')],
+  [/^PROJECTOR/, AS('<rect x="6" y="16" width="36" height="16" rx="3"/><circle cx="16" cy="24" r="5"/><path d="M30 21h8M30 26h8M10 32v4M38 32v4"/>')],
+  [/^MICROSCOPE/, AS('<path d="M18 8l8 4-6 14-8-4z"/><path d="M22 26l-2 6M30 18a10 10 0 0 1-2 18"/><path d="M10 40h28M14 36h18"/>')],
+  [/^INJECTOR/, AS('<path d="M24 6v34M16 40h16"/><rect x="26" y="12" width="12" height="14" rx="2"/><path d="M32 26v6M26 18h-2"/>')],
+  [/^(PARTITION|SCREEN|CURTAIN|BOOTH)/, AS('<path d="M8 8h10v28H8zM19 8h10v28H19zM30 8h10v28H30z"/><path d="M10 36v4M27 36v4M38 36v4"/>')],
+  [/^(BOX|CONTAINER|BASKET|TRAY|CYLINDER)\b/, AS('<path d="M8 16l16-8 16 8v18l-16 8-16-8z"/><path d="M8 16l16 8 16-8M24 24v18"/>')],
+  [/^HEATER/, AS('<rect x="6" y="12" width="36" height="22" rx="2"/><path d="M12 16v14M18 16v14M24 16v14M30 16v14M36 16v14M10 34v4M38 34v4"/>')],
+  [/^(SCANNER|BAR CODING)/, AS('<path d="M14 8h14l4 12-6 4-4 16h-6l2-16-6-4z"/><path d="M34 14l6-2M34 18h6M34 22l6 2"/>')],
+  [/^(WHITEBOARD|NOTICEBOARD|BOARD)/, AS('<rect x="6" y="8" width="36" height="24" rx="1"/><path d="M12 14h14M12 19h20M12 24h10M18 32l-4 8M30 32l4 8"/>')],
+  [/^(DRILL|SAW|GRINDER|LATHE|DRILL CONSOLE)/, AS('<path d="M8 18h20l4 4H8z"/><path d="M32 20h8M14 22l-2 14h8l2-14"/>')],
+  [/^WEIGHTS|^BARS\b/, AS('<path d="M10 24h28"/><rect x="6" y="16" width="6" height="16" rx="1"/><rect x="36" y="16" width="6" height="16" rx="1"/>')],
+  [/^ENDOSCOPE/, AS('<rect x="18" y="6" width="10" height="12" rx="2"/><path d="M23 18v8c0 8 14 4 14 12s-10 4-12 0"/>')],
+  [/^LAMP/, AS('<path d="M16 8h16l4 10H12z"/><path d="M24 18v18M16 40h16"/>')],
+  [/^MIRROR/, AS('<rect x="12" y="6" width="24" height="32" rx="12"/><path d="M18 14l6-4M18 20l10-6M16 42l8-4 8 4"/>')],
+  [/^(LADDER|STAIRS|PLATFORM)/, AS('<path d="M14 6v36M34 6v36M14 12h20M14 20h20M14 28h20M14 36h20"/>')],
+  [/^WALKING FRAME/, AS('<path d="M12 12h24M12 12v28M36 12v28M12 24h24"/><circle cx="12" cy="41" r="1.8"/><circle cx="36" cy="41" r="1.8"/>')],
+  [/^OPERATING TABLE/, AS('<path d="M4 18h40v4H4z"/><path d="M20 22v12h8V22M14 38h20"/>')],
+  [/^FORKLIFT/, AS('<path d="M8 32V14h14l4 10v8"/><path d="M30 8v28M30 36h10"/><circle cx="12" cy="36" r="3"/><circle cx="22" cy="36" r="3"/>')],
+  [/^(BEDPAN|BOWL|PAN)\b/, AS('<path d="M8 22h32c0 10-7 16-16 16S8 32 8 22z"/><path d="M14 22c2-4 18-4 20 0"/>')],
+  [/^(CONNECTORS|INSTRUMENTS|PHANTOM|SLIDE|GURNEY)/, AS('<rect x="8" y="12" width="32" height="24" rx="3"/><path d="M14 20h20M14 28h12"/>')],
 ];
 const ART_GEN = AS('<rect x="8" y="12" width="32" height="26" rx="3"/><path d="M16 12V8h16v4"/><circle cx="24" cy="25" r="5"/>');
 const artFor = name => { const N = String(name||"").trim(); for (const [re,svg] of ART) if (re.test(N)) return svg; return ART_GEN; };
@@ -1132,6 +1169,15 @@ function tidyShape(p){
     return {shape: round ? "circle" : "oval", pts:out}; }
   return {pts:p};
 }
+// the item's drawing as a picture for the plan, in the marker's colour
+const ICON_IMG = new Map();
+function iconImg(item, col, redraw){
+  const key = artFor(item)+col; let im = ICON_IMG.get(key);
+  if (!im) { im = new Image(); im.onload = () => redraw(); ICON_IMG.set(key, im);
+    im.src = "data:image/svg+xml,"+encodeURIComponent(artFor(item).replace('class="art" ','xmlns="http://www.w3.org/2000/svg" width="96" height="96" ').replace(/currentColor/g, col).replace('stroke-width="1.8"','stroke-width="2.6"')); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+const itemWord = () => { const n = String(cur && (cur.icsName || cur.name) || "").split(":")[0].trim().toLowerCase(); return n ? n+" symbol" : "asset"; };
 function renderMap(form){
   const st = STEPS[step], panel = el("section",{class:"panel"}, el("h2",{text:st.h||"Where is it on the AFM plan?"}), el("div",{class:"note",text:st.sub||""}));
   form.append(panel);
@@ -1141,7 +1187,7 @@ function renderMap(form){
   const spot = roomSpot(cur.roomNo), onlyAuto = hasMarks(cur) && cur.loc.m.every(m => m.auto);
   if (spot && (!hasMarks(cur) || (onlyAuto && (cur.loc.p!==spot.p || cur.loc.m[0].x!==spot.x || cur.loc.m[0].y!==spot.y)))) {
     cur.loc = {p:spot.p, m:[{t:"pin",x:spot.x,y:spot.y,auto:1}]}; dirty = true; }
-  if (hasMarks(cur) && cur.loc.m.every(m => m.auto)) msg = "Pinned at room "+(spot ? spot.c : cur.roomNo)+" from the room number. Drag the red target to move it.";
+  if (hasMarks(cur) && cur.loc.m.every(m => m.auto)) msg = "Placed in room "+(spot ? spot.c : cur.roomNo)+" from the room number. Drag the "+itemWord()+" to its spot.";
   else if (!hasMarks(cur)) msg = cur.roomNo && planForRoom(cur.roomNo) ? "Room "+cur.roomNo+" was not found on the plan. Zoom in to find it, then tap Pin and tap the spot." : "Pick the plan, then tap Pin and tap where the asset is. Or tap Draw to circle it.";
   const planId = (hasMarks(cur) && cur.loc.p) || planForRoom(cur.roomNo) || (MV && MV.p) || MAPS.plans[0].id;
   const keep = MV && MV.key===cur.key;
@@ -1208,23 +1254,23 @@ function renderMap(form){
           ctx.drawImage(bm, mv.tx + c*ts*mv.k, mv.ty + r*ts*mv.k, bm.width*s*mv.k + 0.5, bm.height*s*mv.k + 0.5); } };
     ctx.imageSmoothingQuality = "high";
     layer(0); if (L>0) { if (L>1) layer(L-1); layer(L); }
-    for (const o of others2()) marks(o.e.loc, o.c, o.old ? 0.55 : 0.8, o.e.id || o.e.serial || o.e.name, false);
-    if (hasMarks(cur) && cur.loc.p===mv.p) marks(cur.loc, "#e0383e", 1, cur.id || cur.serial || "", true);
+    for (const o of others2()) marks(o.e.loc, o.c, o.old ? 0.55 : 0.85, o.e.id || o.e.serial || o.e.name, false, o.e.icsName || o.e.name);
+    if (hasMarks(cur) && cur.loc.p===mv.p) marks(cur.loc, "#e0383e", 1, cur.id || cur.serial || "", true, cur.icsName || cur.name);
     if (stroke && stroke.length>1) { ctx.strokeStyle = "#e0383e"; ctx.lineWidth = 3; ctx.beginPath(); stroke.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); }
     if (flash && Date.now()-flash[2] < 2500) { const sx = mv.tx+flash[0]*W()*mv.k, sy = mv.ty+flash[1]*H()*mv.k, t = (Date.now()-flash[2])/2500;
       ctx.strokeStyle = "rgba(255,170,0,"+(1-t)+")"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, 14+30*t, 0, 7); ctx.stroke(); draw(); }
   }
-  function marks(loc, col, alpha, label, mine){
+  function marks(loc, col, alpha, label, mine, item){
     ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineCap = "round"; ctx.lineJoin = "round";
     const S = ([x,y]) => [mv.tx+x*W()*mv.k, mv.ty+y*H()*mv.k];
     for (const m of loc.m) {
       if (m.t==="path" && m.pts && m.pts.length>1) { ctx.lineWidth = mine ? 3 : 2.2; ctx.setLineDash(mine ? [] : [6,4]); ctx.beginPath(); m.pts.forEach((p,i) => { const [sx,sy] = S(p); i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); ctx.setLineDash([]); }
-      else if (m.t==="pin") { const [sx,sy] = S([m.x,m.y]), r = mine ? 11 : 8;   // a target: ring and centre dot, the centre is the spot
-        ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.beginPath(); ctx.arc(sx, sy, r+2, 0, 7); ctx.fill(); ctx.fillStyle = col;
+      else if (m.t==="pin") { const [sx,sy] = S([m.x,m.y]), r = mine ? 21 : 15;   // the item's own drawing in a ring; the centre is the spot
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill();
         ctx.lineWidth = mine ? 3 : 2.2; if (m.auto) ctx.setLineDash([4,3]); ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-        ctx.beginPath(); ctx.arc(sx, sy, mine ? 3.5 : 2.6, 0, 7); ctx.fill(); } }
-    const c = locCentre(loc); if (c && label && (mine || mv.k > fitK()*2.5)) { const [sx,sy] = S(c); ctx.font = (mine ? "700 13px " : "600 11px ")+"'Public Sans',system-ui,sans-serif";
-      const t = String(label).slice(0,24), w = ctx.measureText(t).width; ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.fillRect(sx+14, sy-8, w+8, 17); ctx.fillStyle = col; ctx.fillText(t, sx+18, sy+5); }
+        const im = iconImg(item, col, draw); if (im) { const z = r*1.45; ctx.drawImage(im, sx-z/2, sy-z/2, z, z); } } }
+    const c = locCentre(loc); if (c && label && (mine || mv.k > fitK()*2.5)) { const [sx,sy] = S(c), off = mine ? 24 : 18; ctx.font = (mine ? "700 13px " : "600 11px ")+"'Public Sans',system-ui,sans-serif";
+      const t = String(label).slice(0,24), w = ctx.measureText(t).width; ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.fillRect(sx+off, sy-8, w+8, 17); ctx.fillStyle = col; ctx.fillText(t, sx+off+4, sy+5); }
     ctx.restore(); }
 
   // gestures: one finger moves (or pins, or draws), two fingers pinch to zoom
@@ -1246,10 +1292,11 @@ function renderMap(form){
   const up = async e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size) { if (g && g.pinch) g = null; return; }
     const G = g; g = null; if (!G || G.pinch) { stroke = null; return draw(); }
     const tap = G.moved<10 && Date.now()-G.t<600;
-    if (G.drag) { if (G.moved>=4) { delete G.drag.auto; changed("Moved. Drag the red target again to adjust it."); try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} } return draw(); }
+    if (G.drag) { if (G.moved>=4) { delete G.drag.auto; changed("Moved. Drag it again to adjust."); try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} } return draw(); }
     if (stroke) { const s = stroke; stroke = null; if (s.length>2) { const t = tidyShape(s.map(([x,y]) => [x*W(), y*H()]));
-        await addMark({t:"path", shape:t.shape||undefined, pts:t.pts.map(([x,y]) => [+(x/W()).toFixed(5), +(y/H()).toFixed(5)])});
-        if (t.shape) status.textContent = "Tidied into a "+t.shape+". Tap Undo to remove it."; } return draw(); }
+        let x0 = 1/0, y0 = 1/0, x1 = -1/0, y1 = -1/0; for (const [x,y] of t.pts) { x0 = Math.min(x0,x); y0 = Math.min(y0,y); x1 = Math.max(x1,x); y1 = Math.max(y1,y); }
+        await addMark({t:"pin", x:+((x0+x1)/2/W()).toFixed(5), y:+((y0+y1)/2/H()).toFixed(5)});
+        status.textContent = "The "+itemWord()+" is placed in the middle of what you drew. Drag it to adjust."; } return draw(); }
     if (mv.tool==="pin" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return; await addMark({t:"pin", x:+x.toFixed(5), y:+y.toFixed(5)}); return; }
     if (mv.tool==="move" && tap) { if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", e => { pts.delete(e.pointerId); g = null; stroke = null; draw(); });
@@ -1258,7 +1305,7 @@ function renderMap(form){
     if (hasMarks(cur) && cur.loc.p!==mv.p && !cur.loc.m.every(x => x.auto)) {
       if (!(await confirmSheet("Move this asset to "+planName(mv.p)+"?","Its marks on "+planName(cur.loc.p)+" will be removed.","Move it",false))) return; cur.loc = {p:mv.p, m:[]}; }
     if (!hasMarks(cur) || cur.loc.p!==mv.p) cur.loc = {p:mv.p, m:[]};
-    if (m.t==="pin") cur.loc.m = cur.loc.m.filter(x => x.t!=="pin");   // one pin per asset; drawings add up
+    if (m.t==="pin") cur.loc.m = cur.loc.m.filter(x => x.t!=="pin" && x.t!=="path");   // one spot per asset, shown with the item's own drawing
     else cur.loc.m = cur.loc.m.filter(x => !x.auto);
     cur.loc.m.push(m); changed(); try { navigator.vibrate && navigator.vibrate(15); } catch(e) {}
   }
@@ -1384,7 +1431,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1126";
+const PACK_VERSION = "2026-12-07-1138";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
