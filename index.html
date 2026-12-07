@@ -1259,12 +1259,52 @@ function renderMap(form){
           ctx.drawImage(bm, mv.tx + c*ts*mv.k, mv.ty + r*ts*mv.k, bm.width*s*mv.k + 0.5, bm.height*s*mv.k + 0.5); } };
     ctx.imageSmoothingQuality = "high";
     layer(0); if (L>0) { if (L>1) layer(L-1); layer(L); }
-    for (const o of others2()) marks(o.e.loc, o.c, o.old ? 0.55 : 0.85, o.e.id || o.e.serial || o.e.name, false, o.e.icsName || o.e.name);
+    const all = others2();
+    for (const o of all) if (o.e.loc.m.some(m => m.t==="path")) marks({m:o.e.loc.m.filter(m => m.t==="path")}, o.c, o.old ? 0.55 : 0.85, "", false, "");   // drawings kept from before
+    drawGroups(all);
     if (hasMarks(cur) && cur.loc.p===mv.p) marks(cur.loc, "#e0383e", 1, cur.id || cur.serial || "", true, cur.icsName || cur.name);
     if (stroke && stroke.length>1) { ctx.strokeStyle = "#e0383e"; ctx.lineWidth = 3; ctx.beginPath(); stroke.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); }
     if (flash && Date.now()-flash[2] < 2500) { const sx = mv.tx+flash[0]*W()*mv.k, sy = mv.ty+flash[1]*H()*mv.k, t = (Date.now()-flash[2])/2500;
       ctx.strokeStyle = "rgba(255,170,0,"+(1-t)+")"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, 14+30*t, 0, 7); ctx.stroke(); draw(); }
   }
+  // Assets that would sit on top of each other are shown as one stack with a count; tap it to fan them out
+  // around the spot (each joined to the exact spot by a thin line). Every symbol keeps its size.
+  let hits = [];
+  function symbol(e, col, alpha, x, y, R, label){
+    ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); if (e.loc.m.some(m => m.auto)) ctx.setLineDash([4,3]); ctx.stroke(); ctx.setLineDash([]);
+    const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.drawImage(im, x-z/2, y-z/2, z, z); }
+    if (label) { const t = String(e.id || e.serial || e.name || "").slice(0,22); if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
+      ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillRect(x-w/2-4, y+R+2, w+8, 15); ctx.fillStyle = col; ctx.fillText(t, x-w/2, y+R+13); } }
+    ctx.restore(); hits.push({x, y, r:R, e});
+  }
+  function drawGroups(list){
+    hits = []; const R = 15, groups = [];
+    for (const o of list) { const c = locCentre(o.e.loc); if (!c) continue; const x = mv.tx+c[0]*W()*mv.k, y = mv.ty+c[1]*H()*mv.k;
+      const g = groups.find(g => Math.hypot(g.x-x, g.y-y) < R*1.8);
+      if (g) { g.items.push({o,x,y}); const n = g.items.length; g.x += (x-g.x)/n; g.y += (y-g.y)/n; } else groups.push({x, y, items:[{o,x,y}]}); }
+    const showLabel = mv.k > fitK()*2.5;
+    for (const g of groups) {
+      if (g.items.length===1) { const {o,x,y} = g.items[0]; symbol(o.e, o.c, o.old ? 0.55 : 0.9, x, y, R, showLabel); continue; }
+      const keys = g.items.map(p => p.o.e.key), open = mv.fan && keys.some(k => mv.fan.has(k));
+      if (open) {
+        const n = g.items.length, ring = Math.max(R*3.2, (2*R+30)*n/(2*Math.PI));
+        ctx.save(); ctx.fillStyle = "rgba(255,255,255,.72)"; ctx.beginPath(); ctx.arc(g.x, g.y, ring+R+18, 0, 7); ctx.fill(); ctx.restore();
+        g.items.forEach((p,i) => { const a = -Math.PI/2 + i*2*Math.PI/n, x = g.x+Math.cos(a)*ring, y = g.y+Math.sin(a)*ring;
+          ctx.save(); ctx.strokeStyle = p.o.c; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(x, y); ctx.stroke();
+          ctx.fillStyle = p.o.c; ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); ctx.restore();
+          symbol(p.o.e, p.o.c, p.o.old ? 0.7 : 1, x, y, R, true); });
+        hits.push({x:g.x, y:g.y, r:R, close:true});
+      } else {
+        for (let i = Math.min(2, g.items.length-1); i>0; i--) { ctx.save(); ctx.fillStyle = "#fff"; ctx.strokeStyle = g.items[i].o.c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(g.x+i*4, g.y-i*4, R, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore(); }
+        const top = g.items[0]; symbol(top.o.e, top.o.c, 1, g.x, g.y, R, false); hits.pop();
+        ctx.save(); ctx.fillStyle = "#173d33"; ctx.beginPath(); ctx.arc(g.x+R*0.85, g.y-R*0.85, 10, 0, 7); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.font = "700 12px 'Public Sans',system-ui,sans-serif"; const t = String(g.items.length); ctx.fillText(t, g.x+R*0.85-ctx.measureText(t).width/2, g.y-R*0.85+4); ctx.restore();
+        hits.push({x:g.x, y:g.y, r:R+8, fan:keys});
+      }
+    }
+  }
+  function tapHit(x, y){ for (let i = hits.length-1; i>=0; i--) { const h = hits[i]; if (Math.hypot(h.x-x, h.y-y) <= h.r+4) return h; } return null; }
   function marks(loc, col, alpha, label, mine, item){
     ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineCap = "round"; ctx.lineJoin = "round";
     const S = ([x,y]) => [mv.tx+x*W()*mv.k, mv.ty+y*H()*mv.k];
@@ -1303,6 +1343,11 @@ function renderMap(form){
         await addMark({t:"pin", x:+((x0+x1)/2/W()).toFixed(5), y:+((y0+y1)/2/H()).toFixed(5)});
         status.textContent = "The "+itemWord()+" is placed in the middle of what you drew. Drag it to adjust."; } return draw(); }
     if (mv.tool==="pin" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return; await addMark({t:"pin", x:+x.toFixed(5), y:+y.toFixed(5)}); return; }
+    if (tap && mv.tool!=="draw") { const h = tapHit(e.offsetX, e.offsetY);
+      if (h && h.fan) { mv.fan = new Set(h.fan); status.textContent = h.fan.length+" assets at this spot. Tap one to see it, or tap the middle to close."; return draw(); }
+      if (h && h.close) { mv.fan = null; return draw(); }
+      if (h && h.e && mv.tool==="move") { const x = h.e; status.textContent = [x.id || x.serial || "No ID", x.icsName || x.name, x.room ? "room "+x.room : ""].filter(Boolean).join(" · "); return; }
+      if (!h && mv.fan && mv.tool==="move") { mv.fan = null; draw(); } }
     if (mv.tool==="move" && tap) { if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", e => { pts.delete(e.pointerId); g = null; stroke = null; draw(); });
   cv.addEventListener("wheel", e => { e.preventDefault(); const k = mv.k*Math.exp(-e.deltaY*0.0015), wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*mv.k; mv.ty = e.offsetY-wy*mv.k; clampView(); draw(); }, {passive:false});
@@ -1356,20 +1401,27 @@ async function planPdfs(){
     const on = items.filter(it => it.e.loc.p===p.id); if (!on.length) continue;
     const doc = await PDFDocument.load(await Maps.file(p.id,"pdf")), page = doc.getPage(0), {width:PW, height:PH} = page.getSize();
     const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    const spots = {};
+    // where each symbol goes: assets closer than a symbol's width are spread on a ring around their spot, each with a line to it
+    const place = new Map(), groups = [];
+    for (const it of on) { const c = locCentre(it.e.loc); if (!c) continue; const x = c[0]*PW, y = PH - c[1]*PH;
+      const g = groups.find(g => Math.hypot(g.x-x, g.y-y) < 17); if (g) { g.items.push({it,x,y}); const n = g.items.length; g.x += (x-g.x)/n; g.y += (y-g.y)/n; } else groups.push({x, y, items:[{it,x,y}]}); }
+    for (const g of groups) { const n = g.items.length;
+      if (n===1) { place.set(g.items[0].it, {px:g.items[0].x, py:g.items[0].y}); continue; }
+      const ring = Math.max(24, 21*n/(2*Math.PI));
+      g.items.forEach((p,i) => { const a = Math.PI/2 - i*2*Math.PI/n; place.set(p.it, {px:g.x+Math.cos(a)*ring, py:g.y+Math.sin(a)*ring, ax:p.x, ay:p.y, left:Math.cos(a) < -0.2}); }); }
     for (const it of on) { const e = it.e, col = it.live ? (COL[e.tpl] || COL.ipu) : OLD;
       for (const m of e.loc.m) if (m.t==="path" && m.pts && m.pts.length>1)
         page.drawSvgPath("M"+m.pts.map(([x,y]) => (x*PW).toFixed(1)+" "+(y*PH).toFixed(1)).join(" L"), {x:0, y:PH, borderColor:col, borderWidth:it.live ? 1.6 : 1.1, borderOpacity:it.live ? 1 : 0.7}),
         page.drawText(pdfSafe(it.n), {x:m.pts[0][0]*PW+2, y:PH-m.pts[0][1]*PH+2, size:5, font:bold, color:col});
-      const c = locCentre(e.loc); if (!c) continue;
-      const sk = Math.round(c[0]*400)+"_"+Math.round(c[1]*400), j = spots[sk] = (spots[sk]||0)+1;   // several assets in one spot sit side by side
-      const px = c[0]*PW + ((j-1)%3)*46, py = PH - c[1]*PH - Math.floor((j-1)/3)*22;
+      const pl = place.get(it); if (!pl) continue; const {px, py} = pl;
+      if (pl.ax!=null) { page.drawLine({start:{x:pl.ax, y:pl.ay}, end:{x:px, y:py}, thickness:0.6, color:col, opacity:0.85}); page.drawCircle({x:pl.ax, y:pl.ay, size:1.4, color:col}); }
       page.drawCircle({x:px, y:py, size:8.5, color:rgb(1,1,1), borderColor:col, borderWidth:1.1, opacity:0.95});
       for (const d of artPaths(e.icsName || e.name)) page.drawSvgPath(d, {x:px-6, y:py+6, scale:12/48, borderColor:col, borderWidth:2});
       const l1 = pdfSafe(it.n+"  "+(e.id || e.serial || "no ID")), l2 = pdfShort([e.ics, e.icsName || e.name].filter(Boolean).join(" "), 40);
       const w = Math.max(bold.widthOfTextAtSize(l1, 5.5), font.widthOfTextAtSize(l2, 4));
-      page.drawRectangle({x:px+10, y:py-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
-      page.drawText(l1, {x:px+11.5, y:py+1, size:5.5, font:bold, color:col}); page.drawText(l2, {x:px+11.5, y:py-5, size:4, font, color:rgb(0.12,0.12,0.12)});
+      const lx = pl.left ? px-10-w-3 : px+10;   // labels on a ring point outwards, so they do not cover each other
+      page.drawRectangle({x:lx, y:py-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
+      page.drawText(l1, {x:lx+1.5, y:py+1, size:5.5, font:bold, color:col}); page.drawText(l2, {x:lx+1.5, y:py-5, size:4, font, color:rgb(0.12,0.12,0.12)});
       // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
       const note = pdfSafe(["Item: "+(e.icsName || e.name || "-"), "Asset ID: "+(e.id||"-"), "dRofus code: "+(e.ics||"-"), "Asset name: "+(e.name||"-"), "Serial: "+(e.serial||"-"), "Room: "+(e.room||"-"),
         it.room ? "Placed at the room number" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
@@ -1445,7 +1497,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1206";
+const PACK_VERSION = "2026-12-07-1224";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2776,7 +2828,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "7 Dec 2026, build 16";
+const APP_VERSION = "7 Dec 2026, build 17";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
