@@ -1163,6 +1163,23 @@ function clampIn(b, x, y){ if (inPoly(x, y, b.pts)) return null;
     const t = Math.max(0, Math.min(1, ((x-ax)*vx+(y-ay)*vy)/L)), px = ax+t*vx, py = ay+t*vy, d = (px-x)**2+(py-y)**2; if (d<bd) { bd = d; best = [px,py]; } }
   const cx = P.reduce((a,q)=>a+q[0],0)/P.length, cy = P.reduce((a,q)=>a+q[1],0)/P.length;   // a little in from the wall
   return [best[0]+(cx-best[0])*0.06, best[1]+(cy-best[1])*0.06]; }
+// real size: plan units per millimetre (calibrated so the plans' single bedrooms come out at the standard 16.5 m²)
+let PLAN_PER_MM = 0.01627;
+const FOOT = [[/BARIATRIC.*BED|BED.*BARIATRIC/,1300,2300],[/BASSINET|COT\b|CRIB/,500,900],[/HUMIDICRIB|INCUBATOR|RESUSCITAIRE/,800,1000],[/\bBED\b|STRETCHER|TROLLEY: patient/,1000,2200],
+ [/COUCH|EXAMINATION TABLE/,700,1900],[/OVERBED/,900,450],[/BEDSIDE|LOCKER: bedside|CABINET: bedside/,450,500],[/RECLINER/,800,1000],[/CHAIR: patient|CHAIR: bariatric/,700,800],
+ [/WHEELCHAIR/,650,1050],[/HOIST|LIFTER: patient, mobile|LIFTER: patient$/,700,1200],[/COMMODE|CHAIR: shower/,600,600],[/LOUNGE: 3|SOFA/,1900,850],[/LOUNGE: 2/,1400,850],[/LOUNGE: 1|ARMCHAIR/,850,850],
+ [/CHAIR: office/,650,650],[/STOOL/,450,450],[/CHAIR/,550,600],[/WORKSTATION: corner|L SHAPED/,1800,1500],[/WORKSTATION/,1600,750],[/DESK/,1500,750],[/PEDESTAL/,420,500],
+ [/FILING CABINET|CABINET: filing/,470,620],[/BOOKCASE/,900,350],[/CUPBOARD|CABINET|WARDROBE/,900,500],[/SHELVING|SHELF/,900,400],[/RESUSCITATION|CRASH/,750,600],
+ [/LINEN|LAUNDRY/,1000,600],[/TROLLEY|CART/,900,550],[/IV STAND|IV POLE|DRIP/,600,600],[/PUMP|MONITOR|DEFIBRILLATOR/,350,300],[/WORKSTATION ON WHEELS/,600,600],
+ [/BIN.*(240|660)|WHEELIE/,600,730],[/BIN/,350,350],[/FRIDGE|REFRIGERATOR|FREEZER/,600,650],[/TABLE: round|TABLE.*diam/,900,900],[/TABLE: coffee/,600,600],[/TABLE/,1200,750],
+ [/WHITEBOARD: mobile/,1200,600],[/COMPUTER|DISPLAY SCREEN|PRINTER|TELEPHONE|MICROWAVE|KETTLE|TOASTER/,450,350],[/SCALES/,450,450]];
+function footprint(e){   // width and depth in mm: the item's own sizes if typed, else from its dRofus name, else typical for its kind
+  const own = String(e.dims||""), w = own.match(/(\d{3,4})\s*W\b/i), d = own.match(/(\d{3,4})\s*D\b/i), plain = own.match(/^\s*(\d{3,4})\s*[x×*]\s*(\d{3,4})/);
+  if (plain) return [+plain[1], +plain[2]]; if (w && d) return [+w[1], +d[1]];
+  const n = String(e.icsName||e.name||"").toUpperCase(), nw = n.match(/(\d{3,4})W\b/), nd = n.match(/(\d{3,4})D\b/); if (nw && nd) return [+nw[1], +nd[1]];
+  for (const [re,a,b] of FOOT) if (re.test(n)) return [a,b];
+  return [500,500]; }
+const entRec = t => (cur && cur.key===t.key) ? cur : records.find(r => r.key===t.key) || (MV_ARC||[]).find(a => a.key===t.key) || {};
 const roomOfKey = k => ((cur && cur.key===k) ? cur : records.find(r => r.key===k) || (MV_ARC||[]).find(a => a.key===k) || {}).roomNo || "";
 // an item whose spot is outside its own room's outline (placed before this check, or moved to another plan spot)
 function outsideRoom(r){ const b = BOUNDS[r && r.roomNo]; if (!b || !hasMarks(r) || r.loc.p!==b.p) return false;
@@ -1241,7 +1258,8 @@ async function makeRoomAssets(room, counts, at){
     cur.roomNo = room; runLookups();
     pickItem(F.icsName ? "icsName" : ITEM_ART.key, o); runLookups();
     if (o.extra) { cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; }
-    if (spot) { const dx = ((i%cols)-(cols-1)/2)*18/W, dy = (Math.floor(i/cols)-(rows-1)/2)*18/H;
+    if (spot) { const gap = Math.max(18, Math.max(...all.map(c => { const q = icsByCode(c); return q ? Math.max(...footprint({icsName:q.n})) : 500; }))*PLAN_PER_MM*1.1);   // real sizes, so the items do not sit on top of each other
+      const dx = ((i%cols)-(cols-1)/2)*gap/W, dy = (Math.floor(i/cols)-(rows-1)/2)*gap/H;
       cur.loc = {p:spot.p, m:[at ? {t:"pin", x:at.x, y:at.y} : {t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
     { const b = BOUNDS[room], m = cur.loc && cur.loc.m[0]; if (b && m && cur.loc.p===b.p && m.auto) { const q = clampIn(b, m.x, m.y); if (q) { m.x = +q[0].toFixed(5); m.y = +q[1].toFixed(5); } } }
     let rec = Object.assign({}, cur); rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || "";
@@ -1465,20 +1483,26 @@ function renderMap(form){
   let hits = [];
   function symbol(e, col, alpha, x, y, R, label){
     const pin = e.loc.m.find(m => m.t==="pin"), ang = ((pin && pin.r) || 0)*Math.PI/180, sel = mv.sel===e.key;
+    const [fw, fd] = footprint(e), sc = (pin && pin.s) || 1, pw = fw*sc*PLAN_PER_MM*mv.k, pd = fd*sc*PLAN_PER_MM*mv.k, real = Math.max(pw, pd) >= R*2.2, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
     ctx.save(); ctx.globalAlpha = alpha;
     let hx = 0, hy = 0;
-    if (sel) { hx = x + Math.sin(ang)*(R+24); hy = y - Math.cos(ang)*(R+24);
-      ctx.strokeStyle = "#0b8a63"; ctx.lineWidth = 2; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.arc(x, y, R+7, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-      ctx.beginPath(); ctx.moveTo(x + Math.sin(ang)*(R+7), y - Math.cos(ang)*(R+7)); ctx.lineTo(hx, hy); ctx.stroke();
+    if (sel) { hx = x + Math.sin(ang)*(Re+24); hy = y - Math.cos(ang)*(Re+24);
+      ctx.strokeStyle = "#0b8a63"; ctx.lineWidth = 2; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.arc(x, y, Re+7, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(x + Math.sin(ang)*(Re+7), y - Math.cos(ang)*(Re+7)); ctx.lineTo(hx, hy); ctx.stroke();
       ctx.fillStyle = "#0b8a63"; ctx.beginPath(); ctx.arc(hx, hy, 11, 0, 7); ctx.fill();
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(hx, hy, 5.5, -2.4, 1.9); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(hx+5.5*Math.cos(1.9)-3, hy+5.5*Math.sin(1.9)); ctx.lineTo(hx+5.5*Math.cos(1.9)+1, hy+5.5*Math.sin(1.9)+3); ctx.stroke(); }
     ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); if (e.loc.m.some(m => m.auto)) ctx.setLineDash([4,3]); ctx.stroke(); ctx.setLineDash([]);
-    const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.drawImage(im, -z/2, -z/2, z, z); ctx.restore(); }
+    if (e.loc.m.some(m => m.auto)) ctx.setLineDash([4,3]);
+    if (real) {   // zoomed in far enough: the item is drawn at its real size, turned with it
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.beginPath(); ctx.rect(-pw/2, -pd/2, pw, pd); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = alpha*0.18; ctx.fillStyle = col; ctx.fillRect(-pw/2, -pd/2, pw, pd*0.12); ctx.globalAlpha = alpha;   // a band marks the back / head end
+      const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = Math.min(pw, pd)*0.8; ctx.drawImage(im, -z/2, -z/2, z, z); } ctx.restore(); }
+    else { ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+      const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.drawImage(im, -z/2, -z/2, z, z); ctx.restore(); } }
     if (label) { const t = String(e.id || e.serial || String(e.icsName || e.name || "").split(",")[0]).slice(0,16); if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
       ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillRect(x-w/2-4, y+R+2, w+8, 15); ctx.fillStyle = col; ctx.fillText(t, x-w/2, y+R+13); } }
-    ctx.restore(); hits.push({x, y, r:R, e}); if (sel) hits.push({x:hx, y:hy, r:14, rot:e});
+    ctx.restore(); hits.push({x, y, r:real ? Math.max(R, Math.min(pw,pd)/2) : R, e}); if (sel) hits.push({x:hx, y:hy, r:14, rot:e});
   }
   function drawGroups(list){
     hits = []; const R = 15, groups = [];
@@ -1547,12 +1571,16 @@ function renderMap(form){
     else if (pts.size===2) { stroke = null; const [a,b] = [...pts.values()], mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
       const t = mv.sel && entOf(mv.sel), sx = t && t.pin ? mv.tx+t.pin.x*W()*mv.k : 0, sy = t && t.pin ? mv.ty+t.pin.y*H()*mv.k : 0;
       if (t && t.pin && (Math.hypot(sx-mx, sy-my) < 110 || Math.hypot(sx-a[0], sy-a[1]) < 60 || Math.hypot(sx-b[0], sy-b[1]) < 60))   // two fingers on the selected item: twist to turn it
-        g = {twist:true, ent:t, a0:Math.atan2(b[1]-a[1], b[0]-a[0]), r0:t.pin.r||0, moved:99};
+        g = {twist:true, ent:t, a0:Math.atan2(b[1]-a[1], b[0]-a[0]), r0:t.pin.r||0, d0:Math.hypot(b[0]-a[0], b[1]-a[1])||1, s0:t.pin.s||1, moved:99};
       else g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx, my, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
     draw(); });
   cv.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (g.twist && pts.size>=2) { const [a,b] = [...pts.values()]; let deg = g.r0 + (Math.atan2(b[1]-a[1], b[0]-a[0]) - g.a0)*180/Math.PI; deg = ((deg%360)+360)%360;
-      const snap = Math.round(deg/45)*45; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); status.textContent = "Turned to "+g.ent.pin.r+"°"; return draw(); }
+      const snap = Math.round(deg/45)*45; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg);
+      // pinching on the item makes it bigger or smaller (snaps back to its true size near 100%)
+      let sc = g.s0*Math.hypot(b[0]-a[0], b[1]-a[1])/g.d0; sc = Math.min(4, Math.max(0.25, sc)); if (Math.abs(sc-1) < 0.06) sc = 1;
+      if (sc===1) delete g.ent.pin.s; else g.ent.pin.s = +sc.toFixed(2);
+      const [fw,fd] = footprint(entRec(g.ent)); status.textContent = "Turned to "+g.ent.pin.r+"° · "+Math.round(fw*sc)+" × "+Math.round(fd*sc)+" mm"+(sc===1 ? " (true size)" : ""); return draw(); }
     if (g.pinch && pts.size>=2) { const [a,b] = [...pts.values()], d = Math.hypot(a[0]-b[0],a[1]-b[1]), mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
       mv.k = g.k*d/g.d; const wx = (g.mx-g.tx)/g.k, wy = (g.my-g.ty)/g.k; mv.tx = mx - wx*mv.k; mv.ty = my - wy*mv.k; clampView(); return draw(); }
     const dx = e.offsetX-g.x, dy = e.offsetY-g.y; g.moved = Math.max(g.moved, Math.hypot(dx,dy));
@@ -1762,7 +1790,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1513";
+const PACK_VERSION = "2026-12-07-1518";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
