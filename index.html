@@ -1249,6 +1249,8 @@ function outsideRoom(r){ const b = BOUNDS[r && r.roomNo]; if (!b || !hasMarks(r)
 const icsByCode = c => (PACK.lists.ics || []).find(o => o.c===c) || EXTRA.get(c);
 function regExtras(){ for (const t of ROOM_TYPES) for (const e of (t.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1}); }
 const roomNameOf = code => { const L = PACK.lists.roomnames || []; const o = L.find(x => x.c===code); return o ? o.nm : ""; };
+// a room as the plan labels it, e.g. "MD043 OFFICE", so the room's use is plain to see
+const roomLabel = v => { const c = roomCode(v) || String(v||"").trim().toUpperCase(); const n = c && roomNameOf(c); return n && n.toUpperCase()!==c ? n : (c || String(v||"")); };
 const roomTypeFor = name => (ROOM_TYPES.find(t => t.re && new RegExp(t.re, "i").test(name||"")) || null);
 function openAddChoice(){
   if (!ROOM_TYPES.length) return openEdit(null);
@@ -1262,7 +1264,7 @@ function openRoomMode(){
   const counts = new Map();   // dRofus code -> how many
   let type = null, room = ""; regExtras();
   openSheet("A whole room", (body, close) => {
-    const codes = el("datalist",{id:"rm-codes"}, ...Object.keys((MAPS && MAPS.rooms) || {}).filter(c => !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c})));
+    const codes = el("datalist",{id:"rm-codes"}, ...Object.keys((MAPS && MAPS.rooms) || {}).filter(c => !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
     const inp = el("input",{type:"text",placeholder:"Room number, e.g. GEM011",autocapitalize:"characters",autocomplete:"off",list:"rm-codes",enterkeyhint:"done",style:"font-size:20px;min-height:54px"});
     const info = el("div",{class:"note",style:"font-size:16px;min-height:1.4em"});
     const types = el("div",{class:"opts rtypes",role:"group","aria-label":"Kind of room"});
@@ -1270,7 +1272,7 @@ function openRoomMode(){
     const extra = el("div",{});
     const go = el("button",{type:"button",class:"btn primary block",disabled:true});
     const total = () => [...counts.values()].reduce((a,b)=>a+b,0);
-    const refreshGo = () => { const n = total(); go.disabled = !n || !room; go.textContent = n ? "Add "+n+" item"+(n>1?"s":"")+" to "+(room||"the room") : "Tap the items in the room"; };
+    const refreshGo = () => { const n = total(); go.disabled = !n || !room; go.textContent = n ? "Add "+n+" item"+(n>1?"s":"")+" to "+(room ? roomLabel(room) : "the room") : "Tap the items in the room"; };
     const tile = o => { const n = counts.get(o.c)||0, art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
       const hide = n ? null : el("button",{type:"button",class:"rminus","aria-label":"Do not suggest "+o.n,title:"Do not suggest this",onclick:()=>{ HIDE_SUG.add(o.c); try { localStorage.setItem(NS+"hidesug", JSON.stringify([...HIDE_SUG])); } catch(e) {} drawPal(); }}, "×");
       const flag = o.extra ? el("span",{class:"chip bad",style:"font-size:13px",text:"Not in ICS 1.11, extra item"}) : null;
@@ -1562,8 +1564,8 @@ function renderMap(form){
   const spot = roomSpot(cur.roomNo), onlyAuto = hasMarks(cur) && cur.loc.m.every(m => m.auto);
   if (spot && !(cur.loc && cur.loc.off) && (!hasMarks(cur) || (onlyAuto && (cur.loc.p!==spot.p || cur.loc.m[0].x!==spot.x || cur.loc.m[0].y!==spot.y)))) {
     cur.loc = {p:spot.p, m:[{t:"pin",x:spot.x,y:spot.y,auto:1}]}; dirty = true; }
-  if (hasMarks(cur) && cur.loc.m.every(m => m.auto)) msg = "Placed in room "+(spot ? spot.c : cur.roomNo)+" from the room number. Drag the "+itemWord()+" to its spot.";
-  else if (!hasMarks(cur)) msg = cur.roomNo && planForRoom(cur.roomNo) ? "Room "+cur.roomNo+" was not found on the plan. Zoom in to find it, then tap Pin and tap the spot." : "Pick the plan, then tap Pin and tap where the asset is. Or tap Draw to circle it.";
+  if (hasMarks(cur) && cur.loc.m.every(m => m.auto)) msg = "Placed in room "+roomLabel(spot ? spot.c : cur.roomNo)+" from the room number. Drag the "+itemWord()+" to its spot.";
+  else if (!hasMarks(cur)) msg = cur.roomNo && planForRoom(cur.roomNo) ? "Room "+roomLabel(cur.roomNo)+" was not found on the plan. Zoom in to find it, then tap Pin and tap the spot." : "Pick the plan, then tap Pin and tap where the asset is. Or tap Draw to circle it.";
   const planId = (hasMarks(cur) && cur.loc.p) || planForRoom(cur.roomNo) || (MV && MV.p) || MAPS.plans[0].id;
   const keep = MV && MV.key===cur.key;
   const mv = MV = keep ? MV : {key:cur.key, tool:"move", others:true, k:0};
@@ -1589,7 +1591,7 @@ function renderMap(form){
       if (!v) return;
       if (v==="all") for (const r of same) await offPlan(r.key);
       if (mine) cur.loc = {p:mv.p, m:[], off:true};
-      changed(v==="all" ? "All items in "+rm+" taken off the plan." : "Taken off the plan."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
+      changed(v==="all" ? "All items in "+roomLabel(rm)+" taken off the plan." : "Taken off the plan."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     full);
   // full screen: a top bar with the building/floor to switch plans, the message line, and Done
   const fbar = el("div",{class:"mapfbar"},
@@ -1599,20 +1601,20 @@ function renderMap(form){
   const prev = el("button",{type:"button",class:"mapprev",onclick:()=>{ document.body.classList.add("mapfull"); renderForm(); }}, el("span",{text:"Tap to open the plan"}));
   const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
-  const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c})));
+  const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
   const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:roomCode(cur.roomNo)||cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
   const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans. Check the number, or zoom in and find it."); mv.shown = s;
     if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y, roomK()); flash = [s.x, s.y, Date.now()]; showPinHere(); draw(); };
   const pinHere = el("button",{type:"button",class:"btn primary block",hidden:true,style:"margin-top:8px"});
-  const showPinHere = () => { const s = mv.shown; if (!s || s.p!==mv.p) { pinHere.hidden = true; return; } pinHere.hidden = false; pinHere.textContent = "Put this asset in room "+s.c;
-    pinHere.onclick = async () => { await addMark({t:"pin", x:s.x, y:s.y}); pinHere.hidden = true; status.textContent = "Pinned in room "+s.c+". Tap Pin and tap the plan to place it more exactly."; }; };
+  const showPinHere = () => { const s = mv.shown; if (!s || s.p!==mv.p) { pinHere.hidden = true; return; } pinHere.hidden = false; pinHere.textContent = "Put this asset in room "+roomLabel(s.c);
+    pinHere.onclick = async () => { await addMark({t:"pin", x:s.x, y:s.y}); pinHere.hidden = true; status.textContent = "Pinned in room "+roomLabel(s.c)+". Tap Pin and tap the plan to place it more exactly."; }; };
   room.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); goRoom(); } });
   if (mv.sel) setTimeout(() => { try { showSel(); } catch(x) {} }, 0);
   // in full screen: find a room without leaving the plan
   { const fr = el("input",{type:"text",class:"mapfroom",placeholder:"Room, e.g. MD043",autocapitalize:"characters",list:dl.id||"",value:room.value||""});
     const go = () => { room.value = fr.value; goRoom(); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
     fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
-  if (mv.arrange) { status.textContent = "These are the items you added to "+mv.arrangeRoom+". Drag each one to where it is. Zoom in with two fingers if they are close.";
+  if (mv.arrange) { status.textContent = "These are the items you added to "+roomLabel(mv.arrangeRoom)+". Drag each one to where it is. Zoom in with two fingers if they are close.";
     const donePlacing = () => { document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
     const fd = fbar.querySelector(".mapfdone"); if (fd) { fd.textContent = "Done placing"; fd.onclick = donePlacing; }
     panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:donePlacing}, "Done placing: show the room list")); }
@@ -1751,7 +1753,7 @@ function renderMap(form){
     const turn = el("button",{type:"button",class:"mtool",onclick:()=>{ t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn"}));
     const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ if (t.kind==="cur") { cur.loc = {p:mv.p, m:[], off:true}; changed("Taken off the plan."); } else { await offPlan(t.key); } mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Remove"}));
     const open = t.kind==="rec" ? el("button",{type:"button",class:"mtool",onclick:()=>{ openFromList(t.r); }}, el("span",{text:"›"}), el("span",{text:"Open"})) : null;
-    selBar.replaceChildren(...[art, el("div",{class:"grow"}, el("b",{text:String(x.icsName || x.name || "Asset").split(",")[0]}), el("small",{text:[x.id, x.room ? "room "+x.room : "", t.kind==="arc" ? "earlier batch" : ""].filter(Boolean).join(" · ")})), turn, rem, open,
+    selBar.replaceChildren(...[art, el("div",{class:"grow"}, el("b",{text:String(x.icsName || x.name || "Asset").split(",")[0]}), el("small",{text:[x.id, x.room ? roomLabel(x.room) : "", t.kind==="arc" ? "earlier batch" : ""].filter(Boolean).join(" · ")})), turn, rem, open,
       el("button",{type:"button",class:"mtool",onclick:()=>{ mv.sel = null; showSel(); draw(); },"aria-label":"Done"}, el("span",{text:"✓"}), el("span",{text:"Done"}))].filter(Boolean));
     selBar.hidden = false; }
   // gestures: one finger moves the plan, drags a symbol or its turn handle, or draws; two fingers pinch to zoom
@@ -1821,7 +1823,7 @@ function renderMap(form){
         if (!cur.icsCode || o.c===cur.icsCode || !hasMarks(cur)) { if (!cur.icsCode) pickItem("icsName", o); await addMark({t:"pin", x, y}); mv.sel = cur.key; showSel(); status.textContent = "Placed. Drag it, or turn it with the green handle."; }
         else { const k = await addAssetAt(o, roomHere || cur.roomNo || "", mv.p, x, y); mv.sel = k; showSel(); status.textContent = String(o.n).split(",")[0]+" added to your list here. Fill in its details from the list later."; }
         draw(); res(); };
-      body.append(el("div",{class:"note",text: roomHere ? "Room "+roomHere+(roomNameOf(roomHere) ? " · "+roomNameOf(roomHere) : "")+(type ? " ("+type.t.toLowerCase()+")" : "") : "Pick what you marked."}));
+      body.append(el("div",{class:"note",text: roomHere ? "Room "+roomLabel(roomHere)+(type ? " ("+type.t.toLowerCase()+")" : "") : "Pick what you marked."}));
       const pal = el("div",{class:"rpal"});
       opts.forEach((o,i) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
         pal.append(el("button",{type:"button",class:"radd",onclick:()=>pick(o)}, art, el("span",{class:"rname",text:o.n}), el("span",{class:"rplus",text: i===0 && mine ? "this asset" : "+"}))); });
@@ -1989,7 +1991,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-0805";
+const PACK_VERSION = "2026-12-08-0837";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2274,7 +2276,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[[r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ") || "No make, model or serial yet"}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
       card.prepend(el("span",{class:"tickbox","aria-hidden":"true",text:picked.has(r.key)?"✓":""})); }
@@ -3002,7 +3004,7 @@ function clearSheet(one, n, room){   // Clear on the plan: just the item being e
   return new Promise(res => { let done = false; const pick = (v, c) => { done = true; c(); res(v); };
     openSheet("Take off the plan", (body, c) => { body.append(el("p",{text:"The entries stay in your list. Only their spots on the plan are removed.",style:"margin:0 0 10px"}),
       ...(one ? [el("button",{type:"button",class:"btn block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("one", c)}, el("b",{text:"Just this item"}), el("div",{class:"note",text:one}))] : []),
-      ...(n > (one ? 1 : 0) ? [el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text:"All "+n+" items in "+room}), el("div",{class:"note",style:"color:inherit",text:"Clears the whole room on this plan."}))] : []),
+      ...(n > (one ? 1 : 0) ? [el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text:"All "+n+" items in "+roomLabel(room)}), el("div",{class:"note",style:"color:inherit",text:"Clears the whole room on this plan."}))] : []),
       el("button",{type:"button",class:"btn block",text:"Cancel",onclick:()=>pick(null, c)})); });
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(null); } }); obs.observe($("sheets"),{childList:true});
   });
@@ -3116,9 +3118,11 @@ const photoFolder = (r,i) => winSafe(String(i+1).padStart(3,"0")+" "+(r.name || 
 const photoNames = (r,i) => (r.photos||[]).map((p,n) => "Photos/"+photoFolder(r,i)+"/"+(winSafe(r.id||r.barcode||r.serial,40).replace(/ /g,"_") || "photo")+"_"+(n+1)+".jpg");
 const usedTemplates = () => PACK.templates.filter(t => records.some(r => defsOf(r).tpl.id===t.id));
 const xlsxName = t => TEXT.appName+" - "+t.title+" - "+today()+" - NOT the upload file.xlsx";
+// your items: captured with your code, on this or any of your other devices (items from other people came with the shared plan)
+const isMine = r => { const me = whoAmI(); return !r._via && (!me || !r.by || r.by===me); };
 function buildWorkbook(tpl, withPhotos){
   const Ft = defsFor(tpl.id).F, colKey = {}; for (const [k,f] of Object.entries(Ft)) if (f.col) colKey[f.col] = k;
-  const mine = records.map((r,i)=>[r,i]).filter(([r]) => defsOf(r).tpl.id===tpl.id);
+  const mine = records.map((r,i)=>[r,i]).filter(([r]) => defsOf(r).tpl.id===tpl.id && isMine(r));
   const rows = [tpl.headers];
   mine.forEach(([r,gi],n) => rows.push(tpl.headers.map(h => {
     if (h===TEXT.recordCol) return String(n+1).padStart(TEXT.recordPad||0,"0");
@@ -3179,8 +3183,8 @@ async function doExport(kind, btn, status){
       blob = await zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - Excel - NOT the upload file.zip"; }
     else {
       const zip = new JSZip(); for (const t of used) zip.file(top+xlsxName(t), buildWorkbook(t, true));
-      const total = records.reduce((n,r)=>n+(r.photos||[]).length,0); let done = 0;
-      for (let i=0;i<records.length;i++) { const names = photoNames(records[i],i);
+      const total = records.filter(isMine).reduce((n,r)=>n+(r.photos||[]).length,0); let done = 0;
+      for (let i=0;i<records.length;i++) { if (!isMine(records[i])) continue; const names = photoNames(records[i],i);
         for (let n=0;n<names.length;n++) { status.textContent = "Collecting photo "+(++done)+" of "+total+"…"; const b = await Store.photoBlob(records[i].photos[n]); if (b) zip.file(top+names[n], b); else lost++; } }
       status.textContent = "Drawing the AFM plans…"; try { for (const f of await planPdfs()) zip.file(top+"AFM plans/"+f.name, f.bytes); } catch(e) {}
       status.textContent = "Packing…";
@@ -3196,8 +3200,9 @@ async function doExport(kind, btn, status){
 }
 function openExport(){
   openSheet("Export", (body, close) => {
-    if (!records.length) return body.append(el("p",{text:"Add at least one asset first.",style:"margin:0"}));
-    const need = records.filter(r=>missing(r).length).length, nPhotos = records.reduce((n,r)=>n+(r.photos||[]).length,0);
+    if (!records.filter(isMine).length) return body.append(el("p",{text: records.length ? "None of these assets were captured with your code, so there is nothing of yours to export." : "Add at least one asset first.",style:"margin:0"}));
+    { const others = records.length - records.filter(isMine).length; body.append(el("p",{class:"note",style:"margin:0 0 8px",text:"Exports only your items: "+records.filter(isMine).length+(whoAmI() ? " captured as "+whoAmI() : "")+", from all your phones and computers that you have brought in here."+(others ? " "+others+" item(s) from other people are left out." : "")})); }
+    const need = records.filter(r=>isMine(r) && missing(r).length).length, nPhotos = records.filter(isMine).reduce((n,r)=>n+(r.photos||[]).length,0);
     const status = el("div",{class:"note",role:"status"});
     body.append(el("div",{class:"warnbox"}, el("b",{text:"This is not the final upload file"}),
       el("p",{text:TEXT.exportNote})),
@@ -3318,7 +3323,8 @@ async function doRestore(file, status, quiet){
       if (have && String(have.updatedAt||"") >= String(c.updatedAt||"")) { kept++; continue; }
       if (data.kind==="plan") {   // a shared-plan update has no photos: keep the photos this phone has
         const r = Object.assign({}, c, {photos: have ? (have.photos||[]) : []}); delete r.photoFiles;
-        if (!have || have._via) r._via = c._via || data.by || "another phone"; else delete r._via;   // made on another phone: its photos are there
+        const me = whoAmI(), from = c._via || data.by || "another phone";
+        if ((!have || have._via) && !(me && from===me && !c._via)) r._via = from; else delete r._via;   // your own items from your other device are yours   // made on another phone: its photos are there
         const saved = await Store.put(r); const i = records.findIndex(x => x.key===saved.key); if (i>=0) records[i] = saved; else records.push(saved); added++; continue; }
       const photos = [];
       for (const name of c.photoFiles||[]) { const f = zip.file(name); if (!f) continue; const b = await f.async("blob"); photos.push(await Store.addPhoto(new Blob([b],{type:"image/jpeg"}))); }
