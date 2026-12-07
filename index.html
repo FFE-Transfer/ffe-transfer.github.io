@@ -1151,6 +1151,7 @@ let cardsAnim = "";
 /* ---------- Room by room: pick the room, tap in what is in it, place them on the plan, then go through the list ---------- */
 let ROOM_TYPES = [];
 // items drawn in a room on the architect's room sheets; ones without an ICS 1.11 row become extra items (flagged red)
+const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered as suggestions (they can still be typed)
 let ROOM_DRAWN = {}; const EXTRA = new Map();
 const icsByCode = c => (PACK.lists.ics || []).find(o => o.c===c) || EXTRA.get(c);
 function drawnFor(room){ const L = ROOM_DRAWN[room] || [];
@@ -1170,7 +1171,7 @@ function openRoomMode(){
   const counts = new Map();   // dRofus code -> how many
   let type = null, room = "", drawnRoom = "";
   openSheet("A whole room", (body, close) => {
-    const codes = el("datalist",{id:"rm-codes"}, ...Object.keys((MAPS && MAPS.rooms) || {}).sort().map(c => el("option",{value:c})));
+    const codes = el("datalist",{id:"rm-codes"}, ...Object.keys((MAPS && MAPS.rooms) || {}).filter(c => !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c})));
     const inp = el("input",{type:"text",placeholder:"Room number, e.g. GEM011",autocapitalize:"characters",autocomplete:"off",list:"rm-codes",enterkeyhint:"done",style:"font-size:20px;min-height:54px"});
     const info = el("div",{class:"note",style:"font-size:16px;min-height:1.4em"});
     const types = el("div",{class:"opts rtypes",role:"group","aria-label":"Kind of room"});
@@ -1385,7 +1386,7 @@ function renderMap(form){
     full);
   const wrap = el("div",{class:"mapwrap"}, tools, cv);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
-  const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p).sort().map(c => el("option",{value:c})));
+  const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c})));
   const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:roomCode(cur.roomNo)||cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
   const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans. Check the number, or zoom in and find it."); mv.shown = s;
     if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y, roomK()); flash = [s.x, s.y, Date.now()]; showPinHere(); draw(); };
@@ -1744,7 +1745,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1503";
+const PACK_VERSION = "2026-12-07-1507";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
