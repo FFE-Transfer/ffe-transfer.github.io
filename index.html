@@ -1991,7 +1991,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-0837";
+const PACK_VERSION = "2026-12-08-0932";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2331,7 +2331,7 @@ function renderTplPick(){
     specSugg = []; dirty = true; if (!cur.nameManual) cur.name = buildName(cur);
     if (aiFilled.has("cls")) { delete cur.cls; aiFilled.delete("cls"); }
     renderTplPick(); renderForm(); autoClass(); if (cur.make || cur.model) queueSugg(); }}));
-  if (TEXT.tplInfo) { const bits = [cur.building ? cur.building+" building" : (TEXT.tplInfo[cur.tpl]||""), cur.roomName || cur.roomNo ? "Room: "+(cur.roomName || cur.roomNo) : ""].filter(Boolean);
+  if (TEXT.tplInfo) { const bits = [cur.building ? cur.building+" building" : (TEXT.tplInfo[cur.tpl]||""), cur.roomName || cur.roomNo ? "Room: "+(cur.roomNo ? roomLabel(cur.roomNo) : cur.roomName) : ""].filter(Boolean);
     box.append(el("div",{class:"tplinfo",text: bits.join("  ·  ") || "The building and room come from the room number (Where step)."})); }
 }
 function stepState(i){
@@ -3439,6 +3439,10 @@ async function loadRecords(){
   const b = $("banner");
   try { let got; try { got = await Store.list(); } catch(e) { await new Promise(r=>setTimeout(r,800)); Store.idb = null; got = await Store.list(); }
     records = got.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))); b.hidden = true;
+    // rooms saved before the plan names were known ("MD043") get the name the plan gives them ("MD043 OFFICE")
+    if (PACK && PACK.lists && PACK.lists.roomnames) for (const r of records) { if (!r.roomNo) continue;
+      const lab = roomLabel(r.roomNo), rn = String(r.roomName||"").trim().toUpperCase();
+      if (lab && lab.toUpperCase()!==roomCode(r.roomNo) && (!rn || rn===String(r.roomNo).trim().toUpperCase() || rn===roomCode(r.roomNo))) { r.roomName = lab; Store.put(r).catch(()=>{}); } }
     if (Store.cloudDown) { b.hidden = false; b.className = "banner"; b.replaceChildren("No connection. Only assets waiting on this phone are shown; new ones are kept here until you are back online. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
     else doSync(false); }
   catch(e) { b.hidden = false; b.className = "banner bad"; b.replaceChildren("Your saved assets could not be opened just now. They are still on this phone. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
