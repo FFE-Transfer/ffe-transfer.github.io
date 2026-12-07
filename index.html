@@ -542,7 +542,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.bounds) BOUNDS = c.bounds; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -1153,6 +1153,20 @@ let ROOM_TYPES = [];
 // items drawn in a room on the architect's room sheets; ones without an ICS 1.11 row become extra items (flagged red)
 const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered as suggestions (they can still be typed)
 const EXTRA = new Map();
+// inner outline of each room on the plans (traced from the plan drawing); items are kept inside their own room
+let BOUNDS = {};
+function inPoly(x, y, pts){ let c = false; for (let i=0, j=pts.length-1; i<pts.length; j=i++) { const [xi,yi] = pts[i], [xj,yj] = pts[j];
+  if ((yi>y) !== (yj>y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c = !c; } return c; }
+function clampIn(b, x, y){ if (inPoly(x, y, b.pts)) return null;
+  let best = null, bd = 1e9; const P = b.pts;
+  for (let i=0; i<P.length; i++) { const [ax,ay] = P[i], [bx,by] = P[(i+1)%P.length], vx = bx-ax, vy = by-ay, L = vx*vx+vy*vy || 1e-12;
+    const t = Math.max(0, Math.min(1, ((x-ax)*vx+(y-ay)*vy)/L)), px = ax+t*vx, py = ay+t*vy, d = (px-x)**2+(py-y)**2; if (d<bd) { bd = d; best = [px,py]; } }
+  const cx = P.reduce((a,q)=>a+q[0],0)/P.length, cy = P.reduce((a,q)=>a+q[1],0)/P.length;   // a little in from the wall
+  return [best[0]+(cx-best[0])*0.06, best[1]+(cy-best[1])*0.06]; }
+const roomOfKey = k => ((cur && cur.key===k) ? cur : records.find(r => r.key===k) || (MV_ARC||[]).find(a => a.key===k) || {}).roomNo || "";
+// an item whose spot is outside its own room's outline (placed before this check, or moved to another plan spot)
+function outsideRoom(r){ const b = BOUNDS[r && r.roomNo]; if (!b || !hasMarks(r) || r.loc.p!==b.p) return false;
+  return r.loc.m.some(m => m.t==="pin" && !m.auto && !inPoly(m.x, m.y, b.pts)); }
 const icsByCode = c => (PACK.lists.ics || []).find(o => o.c===c) || EXTRA.get(c);
 function regExtras(){ for (const t of ROOM_TYPES) for (const e of (t.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1}); }
 const roomNameOf = code => { const L = PACK.lists.roomnames || []; const o = L.find(x => x.c===code); return o ? o.nm : ""; };
@@ -1229,6 +1243,7 @@ async function makeRoomAssets(room, counts, at){
     if (o.extra) { cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; }
     if (spot) { const dx = ((i%cols)-(cols-1)/2)*18/W, dy = (Math.floor(i/cols)-(rows-1)/2)*18/H;
       cur.loc = {p:spot.p, m:[at ? {t:"pin", x:at.x, y:at.y} : {t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
+    { const b = BOUNDS[room], m = cur.loc && cur.loc.m[0]; if (b && m && cur.loc.p===b.p && m.auto) { const q = clampIn(b, m.x, m.y); if (q) { m.x = +q[0].toFixed(5); m.y = +q[1].toFixed(5); } } }
     let rec = Object.assign({}, cur); rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || "";
     rec.updatedAt = new Date().toISOString();
     try { rec = await Store.put(rec); records.push(rec); keys.push(rec.key); } catch(e) {}
@@ -1435,6 +1450,9 @@ function renderMap(form){
     layer(0); if (L>0) { if (L>1) layer(L-1); layer(L); }
     const all = others2();
     for (const o of all) if (o.e.loc.m.some(m => m.t==="path")) marks({m:o.e.loc.m.filter(m => m.t==="path")}, o.c, o.old ? 0.55 : 0.85, "", false, "");   // drawings kept from before
+    { const rm = mv.sel ? roomOfKey(mv.sel) : (cur && cur.roomNo), b = BOUNDS[rm];   // outline of the room being worked on
+      if (b && b.p===mv.p) { ctx.save(); ctx.beginPath(); b.pts.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.closePath();
+        ctx.fillStyle = "rgba(43,111,214,.07)"; ctx.fill(); ctx.setLineDash([8,5]); ctx.lineWidth = 2.5; ctx.strokeStyle = "#2b6fd6"; ctx.stroke(); ctx.restore(); } }
     drawGroups(all);
     if (hasMarks(cur) && cur.loc.p===mv.p) { marks({m:cur.loc.m.filter(m => m.t==="path")}, "#e0383e", 1, "", true, "");
       const c = locCentre(cur.loc); if (c && cur.loc.m.some(m => m.t==="pin")) symbol(arcEntry(cur), "#e0383e", 1, mv.tx+c[0]*W()*mv.k, mv.ty+c[1]*H()*mv.k, 19, true); }
@@ -1540,7 +1558,9 @@ function renderMap(form){
     const dx = e.offsetX-g.x, dy = e.offsetY-g.y; g.moved = Math.max(g.moved, Math.hypot(dx,dy));
     if (g.rot) { const sx = mv.tx+g.rot.pin.x*W()*mv.k, sy = mv.ty+g.rot.pin.y*H()*mv.k; let deg = Math.atan2(e.offsetX-sx, -(e.offsetY-sy))*180/Math.PI; deg = (deg+360)%360;
       const snap = Math.round(deg/45)*45; g.rot.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); status.textContent = "Turned to "+g.rot.pin.r+"°"; return draw(); }
-    if (g.drag && g.moved>4) { const [x,y] = toWorld(e.offsetX, e.offsetY); g.drag.x = +Math.min(1,Math.max(0,x)).toFixed(5); g.drag.y = +Math.min(1,Math.max(0,y)).toFixed(5); mv.sel = g.ent.key; return draw(); }
+    if (g.drag && g.moved>4) { let [x,y] = toWorld(e.offsetX, e.offsetY); const rm = roomOfKey(g.ent.key), b = BOUNDS[rm];
+      if (b && b.p===mv.p) { const q = clampIn(b, x, y); if (q) { [x,y] = q; status.textContent = "Kept inside "+rm+". Change the room number to move it to another room."; } }
+      g.drag.x = +Math.min(1,Math.max(0,x)).toFixed(5); g.drag.y = +Math.min(1,Math.max(0,y)).toFixed(5); mv.sel = g.ent.key; return draw(); }
     if (g.drag) return;
     if (stroke) { const p = toWorld(e.offsetX, e.offsetY), q = stroke[stroke.length-1]; if (Math.hypot((p[0]-q[0])*W()*mv.k, (p[1]-q[1])*H()*mv.k) > 3) stroke.push(p); return draw(); }
     if (mv.tool!=="pin" || g.moved>10) { mv.tx = g.tx+dx; mv.ty = g.ty+dy; clampView(); draw(); } });
@@ -1742,7 +1762,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1510";
+const PACK_VERSION = "2026-12-07-1513";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2020,7 +2040,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[[r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ") || "No make, model or serial yet"}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
       card.prepend(el("span",{class:"tickbox","aria-hidden":"true",text:picked.has(r.key)?"✓":""})); }
