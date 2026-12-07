@@ -236,10 +236,14 @@ body.mapfull{overflow:hidden}
 .crow{display:flex;gap:10px;align-items:center;text-align:left;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font:inherit;color:var(--ink)}
 .crow.todo{border-color:var(--warn);background:var(--warn-soft)} .crow b{font-weight:700}
 .tplinfo{flex-basis:100%;width:100%;font-size:16px;font-weight:600;margin-top:6px;line-height:1.35}
-.dims{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.dimbox{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:16px}
-.dimbox input{width:100%;min-height:52px;font-size:19px;text-align:center}
-.dimbox small{font-weight:500;font-size:13px;opacity:.7;text-align:center}
+.dims{display:flex;flex-direction:column;gap:10px}
+.dimrow{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}
+.dimrow .dl{flex:0 0 74px}
+.dimrow input{flex:1;min-width:0;min-height:54px;font-size:20px;padding:0 14px;border:2px solid var(--line);border-radius:12px;background:var(--surface)}
+.dimrow input:focus{border-color:var(--accent);outline:none}
+.dimrow .du{flex:0 0 auto;font-weight:500;opacity:.75}
+.dimout{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);font-size:15px}
+.dimout b{font-size:18px} .dimout.empty b{font-weight:500;opacity:.7}
 .samebtn{margin:0 0 8px;min-height:52px;font-size:17px;white-space:normal;text-align:left}
 .ydot{width:14px;height:14px;border-radius:50%;background:var(--warn);flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){#form.slide-r,#form.slide-l,.qcard.in-r,.qcard.in-l,.qcard.shake{animation:none}}
@@ -1335,7 +1339,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1100";
+const PACK_VERSION = "2026-12-07-1112";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1695,12 +1699,12 @@ function fieldNode(k){
     const part = (re) => { const m = String(cur[k]||"").match(re); return m ? m[1] : ""; };
     const v0 = String(cur[k]||""), plain = v0.match(/^\s*(\d+)\s*[x×*]\s*(\d+)\s*[x×*]\s*(\d+)/i);
     const val = {w: plain ? plain[1] : part(/(\d+(?:\.\d+)?)\s*W\b/i), d: plain ? plain[2] : part(/(\d+(?:\.\d+)?)\s*D\b/i), h: plain ? plain[3] : part(/(\d+(?:\.\d+)?)\s*H\b/i)};
-    const out = el("div",{class:"fnote ok"});
-    const write = () => { const t = [["w","W"],["d","D"],["h","H"]].filter(([a]) => val[a]).map(([a,b]) => val[a]+" "+b).join(" x "); set(t ? t+" mm" : ""); out.textContent = t ? "Goes in the sheet as: "+t+" mm" : ""; };
-    const box = (a, label) => { const i = el("input",{id:a==="w"?id:id+"-"+a,type:"number",inputmode:"numeric",min:"0",step:"1",placeholder:"mm",value:val[a],oninput:e=>{ val[a] = e.target.value.replace(/[^\d.]/g,""); write(); }});
-      return el("label",{class:"dimbox"}, el("span",{text:label}), i, el("small",{text:"mm"})); };
-    ctl = el("div",{}, el("div",{class:"dims"}, box("w","Width"), box("d","Depth"), box("h","Height")), out);
-    if (cur[k]) out.textContent = "Goes in the sheet as: "+cur[k];
+    const out = el("div",{class:"dimout",role:"status"});
+    const show = () => { out.replaceChildren(el("span",{text:"Item dimensions (made for you)"}), el("b",{text:cur[k] || "Type the sizes above"})); out.classList.toggle("empty", !cur[k]); };
+    const write = () => { const t = [["w","W"],["d","D"],["h","H"]].filter(([a]) => val[a]).map(([a,b]) => val[a]+" "+b).join(" x "); set(t ? t+" mm" : ""); show(); };
+    const row = (a, label) => { const i = el("input",{id:a==="w"?id:id+"-"+a,type:"text",inputmode:"numeric",pattern:"[0-9]*",autocomplete:"off",value:val[a],"aria-label":label+" in millimetres",oninput:e=>{ val[a] = e.target.value.replace(/[^\d.]/g,""); if (e.target.value!==val[a]) e.target.value = val[a]; write(); }});
+      return el("label",{class:"dimrow"}, el("span",{class:"dl",text:label}), i, el("span",{class:"du",text:"mm"})); };
+    ctl = el("div",{class:"dims"}, row("w","Width"), row("d","Depth"), row("h","Height"), out); show();
   } else if (f.type==="textarea") {
     ctl = el("textarea",{id,maxlength:f.max,oninput:e=>set(e.target.value)}); ctl.value = cur[k]||"";
   } else if (f.type==="pick") {
@@ -2633,7 +2637,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "7 Dec 2026, build 12";
+const APP_VERSION = "7 Dec 2026, build 13";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
