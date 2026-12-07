@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>FFE Transfer List Data Capture</title>
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="theme-color" content="#17303d">
@@ -235,6 +235,7 @@ body.mapfull{overflow:hidden}
 .csum{display:grid;gap:8px}
 .crow{display:flex;gap:10px;align-items:center;text-align:left;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font:inherit;color:var(--ink)}
 .crow.todo{border-color:var(--warn);background:var(--warn-soft)} .crow b{font-weight:700}
+.kbd .bar{display:none}
 .tplinfo{flex-basis:100%;width:100%;font-size:16px;font-weight:600;margin-top:6px;line-height:1.35}
 .dims{display:flex;flex-direction:column;gap:10px}
 .dimrow{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}
@@ -1354,7 +1355,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1116";
+const PACK_VERSION = "2026-12-07-1122";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2461,8 +2462,21 @@ function openSheet(title, build, onClose){
   const close = () => { if (!scrim.isConnected) return; scrim.remove(); if (onClose) onClose(); };
   const scrim = el("div",{class:"scrim",onclick:e=>{ if (e.target===scrim) close(); }},
     el("div",{class:"sheet",role:"dialog","aria-modal":"true","aria-label":title}, el("header",{}, el("h2",{text:title}), el("button",{type:"button",class:"x","aria-label":"Close",text:"×",onclick:close})), body));
-  $("sheets").append(scrim); build(body, close); return close;
+  $("sheets").append(scrim); build(body, close); fitSheets(); return close;
 }
+// Keep open sheets inside the part of the screen the keyboard does not cover, so a list under a search box stays tappable
+function fitSheets(){
+  const vv = window.visualViewport; if (!vv) return;
+  for (const sc of $("sheets").children) { sc.style.top = vv.offsetTop+"px"; sc.style.height = vv.height+"px"; sc.style.bottom = "auto"; }
+}
+// while typing, the keyboard takes the bottom of the screen: hide the Back / Next bar so the box being typed in stays in view
+let fullH = window.innerHeight;
+function kbdCheck(){ const vv = window.visualViewport; if (!vv) return; if (vv.height > fullH) fullH = vv.height;
+  const typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement||{}).tagName||"") && vv.height < fullH*0.78;
+  document.body.classList.toggle("kbd", typing); }
+document.addEventListener("focusin", () => setTimeout(kbdCheck, 350)); document.addEventListener("focusout", () => setTimeout(kbdCheck, 100));
+window.addEventListener("orientationchange", () => { fullH = 0; setTimeout(() => { fullH = window.innerHeight; kbdCheck(); }, 400); });
+if (window.visualViewport) { visualViewport.addEventListener("resize", kbdCheck); visualViewport.addEventListener("resize", fitSheets); visualViewport.addEventListener("scroll", fitSheets); }
 function confirmSheet(title, msg, yes, danger){
   return new Promise(res => { let done = false;
     const close = openSheet(title, (body, c) => { body.append(el("p",{text:msg,style:"margin:0"}),
@@ -2478,6 +2492,7 @@ function openPicker(k){
     if (ITEM_ART && k===ITEM_ART.key && cur.photos && cur.photos[0]) { const im = el("img",{alt:"Your photo"}); Store.photoUrl(cur.photos[0]).then(u => { if (u) im.src = u; });
       body.append(el("div",{class:"pickphoto"}, im, el("div",{class:"note",text:"Your photo. Compare it with the drawing beside each item."}))); }
     body.append(input, res);
+    input.addEventListener("keydown", e => { if (e.key==="Enter") { const b = res.querySelector("button:not(.free)") || res.querySelector("button"); if (b) { e.preventDefault(); b.click(); } } });
     const choose = v => { cur[k] = v; dirty = true; aiFilled.delete(k); lkMine.delete(k);
       const pf = PICKFILL[k]; if (pf && L.meta) { const o = L.meta.find(x => x.t===v);
         if (o) { if (pf.store) cur[k] = o[pf.store];
@@ -2673,7 +2688,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "7 Dec 2026, build 14";
+const APP_VERSION = "7 Dec 2026, build 15";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
