@@ -212,6 +212,16 @@ html{scroll-behavior:smooth}
 .mtool .mi{display:flex}
 .mapwrap.full{position:fixed;inset:0;z-index:80;border-radius:0;border:0;display:flex;flex-direction:column}
 .mapwrap.full .mapcv{flex:1;height:auto}
+.mapfbar,.mapfmsg{display:none}
+.mapwrap.full .mtool[title="Full screen"]{display:none}
+.mapwrap.full .mapfbar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#0f3b33;color:#fff}
+.mapfplans{display:flex;gap:6px;flex:1;overflow-x:auto}
+.mfp{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;border:1.5px solid rgba(255,255,255,.35);background:transparent;color:#fff;border-radius:12px;padding:6px 12px;font:inherit;font-size:15px;min-height:48px;cursor:pointer}
+.mfp span{font-size:11.5px;opacity:.85}
+.mfp.on{background:#fff;color:#0f3b33;border-color:#fff}
+.mapfdone{flex:0 0 auto;min-height:48px;padding:0 22px}
+.mapwrap.full .mapfmsg:not(:empty){display:block;position:absolute;left:12px;right:12px;bottom:14px;background:rgba(255,255,255,.95);border-radius:12px;padding:10px 14px;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.15);pointer-events:none}
+.mapopen{margin:6px 0 10px}
 body.mapfull{overflow:hidden}
 .mapchk{display:flex;gap:10px;align-items:center;margin:12px 0 4px;font-size:15px}
 .mapchk input{width:22px;height:22px}
@@ -1516,8 +1526,9 @@ function renderMap(form){
   if (!keep || !mv.p) mv.p = planId;
   if (keep && mv.lastPlan && mv.lastPlan!==mv.p) mv.k = 0;
 
-  const plans = el("div",{class:"opts mapplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"optb"+(p.id===mv.p?" on":""),onclick:()=>{ mv.p = p.id; mv.k = 0; renderForm(); }}, el("b",{text:p.short}), el("span",{class:"mpsub",text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")}))));
+  const plans = el("div",{class:"opts mapplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"optb"+(p.id===mv.p?" on":""),onclick:()=>{ mv.p = p.id; mv.k = 0; document.body.classList.add("mapfull"); renderForm(); }}, el("b",{text:p.short}), el("span",{class:"mpsub",text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")}))));
   const status = el("div",{class:"note mapmsg",role:"status",text:msg});
+  const openFull = el("button",{type:"button",class:"btn primary block mapopen",text:"Open "+planName(mv.p)+" full screen",onclick:()=>{ document.body.classList.add("mapfull"); renderForm(); }});
   const tbtn = (id, label, icon) => el("button",{type:"button",class:"mtool"+(mv.tool===id?" on":""),"aria-pressed":mv.tool===id?"true":"false",onclick:()=>{ mv.tool = id; if (id==="scale") { mv.sc = []; status.textContent = "Tap one end of something you know the length of, then the other end. "+(SCALES[mv.p] ? "This plan was measured before; doing it again replaces that." : "Until you do this, item sizes use an estimated scale."); } wrap.querySelectorAll(".mtool").forEach(b => { const on = b.dataset.t===id; b.classList.toggle("on",on); b.setAttribute("aria-pressed",on?"true":"false"); }); cv.style.cursor = id==="move" ? "grab" : "crosshair"; },"data-t":id}, icon, el("span",{text:label}));
   const ico = d => { const s = document.createElement("span"); s.className = "mi"; s.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'; return s; };
   const cv = el("canvas",{class:"mapcv","aria-label":"AFM plan "+planName(mv.p)+". Pinch to zoom, drag to move."});
@@ -1529,7 +1540,12 @@ function renderMap(form){
     el("button",{type:"button",class:"mtool",onclick:()=>{ if (!hasMarks(cur)) return; cur.loc.m.pop(); changed("Last mark removed."); }}, ico('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), el("span",{text:"Undo"})),
     el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     full);
-  const wrap = el("div",{class:"mapwrap"}, tools, cv);
+  // full screen: a top bar with the building/floor to switch plans, the message line, and Done
+  const fbar = el("div",{class:"mapfbar"},
+    el("div",{class:"mapfplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"mfp"+(p.id===mv.p?" on":""),onclick:()=>{ if (p.id===mv.p) return; mv.p = p.id; mv.k = 0; renderForm(); }}, el("b",{text:p.short}), el("span",{text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")})))),
+    el("button",{type:"button",class:"btn primary mapfdone",text:"Done",onclick:()=>full.click()}));
+  const fmsg = el("div",{class:"mapfmsg",role:"status"}); new MutationObserver(() => fmsg.textContent = status.textContent).observe(status, {childList:true, characterData:true, subtree:true}); fmsg.textContent = status.textContent;
+  const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
   const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c})));
   const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:roomCode(cur.roomNo)||cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
@@ -1546,7 +1562,7 @@ function renderMap(form){
   const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
   imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { importMarks.gone = 0; const n = await importMarks(f); const g = importMarks.gone||0;
       toast([n ? n+" earlier mark(s) added to the plans." : "", g ? g+" removed (deleted in that PDF)." : "", !n && !g ? "No new marks in that file." : ""].filter(Boolean).join(" ")); draw(); } catch(e) { toast("That file has no marks from this app."); } };
-  panel.append(plans, status, wrap,
+  panel.append(plans, openFull, status, wrap,
     el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, dl, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")), pinHere,
     el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
     el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Bring in marks from a plan PDF"), imp);
@@ -1913,7 +1929,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1804";
+const PACK_VERSION = "2026-12-07-1825";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
