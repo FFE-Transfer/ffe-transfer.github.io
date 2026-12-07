@@ -1304,6 +1304,7 @@ function openRoomMode(){
         for (const [c, k] of res.items) if (icsByCode(c) && !NOT_TX.has(c)) { counts.set(c, Math.max(counts.get(c)||0, k)); n += k; }
         drawPal();
         pmsg.replaceChildren(el("div",{text: n ? "Found about "+n+" item"+(n>1?"s":"")+" in "+fs.length+" photo"+(fs.length>1?"s":"")+". The same item seen in two photos is counted once. Check the list against the room and change the numbers." : "No items recognised. Tap them in below."}),
+          ...detailRows(res, counts, drawPal),
           ...(res.codes.length ? [el("div",{style:"margin-top:6px",text:"Codes seen (each once): "+res.codes.join(", ")+". Type each into the right item's Asset ID."})] : []),
           ...(res.people ? [el("div",{class:"warn",style:"margin-top:6px",text:"A person may be in "+(res.people>1?"some photos":"a photo")+". The photos were not kept, but please only photograph empty rooms."})] : []));
         try { localStorage.setItem(NS+"roomcodes", JSON.stringify({room, codes:res.codes})); } catch(e) {}
@@ -1329,7 +1330,21 @@ async function getRec(onStep){
   ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = new URL("rec/", location.href).href;
   const [lab, sess] = await Promise.all([fetch("rec/labels.json").then(r => r.json()), ort.InferenceSession.create("rec/vision.onnx", {executionProviders:["wasm"]})]);
   const D = lab.dim, V = lab.codes.map((c,i) => { const v = new Float32Array(D); let n = 0; for (let j=0;j<D;j++) { v[j] = lab.q[i*D+j]*lab.scale; n += v[j]*v[j]; } n = Math.sqrt(n); for (let j=0;j<D;j++) v[j] /= n; return v; });
-  REC = {sess, codes:lab.codes, V, D}; return REC; }
+  const AV = []; if (lab.aq) for (let i=0;i<lab.aq.length/D;i++) { const v = new Float32Array(D); let n = 0; for (let j=0;j<D;j++) { v[j] = lab.aq[i*D+j]*lab.ascale; n += v[j]*v[j]; } n = Math.sqrt(n); for (let j=0;j<D;j++) v[j] /= n; AV.push(v); }
+  for (const e of (lab.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1});
+  REC = {sess, codes:lab.codes, V, D, AV, fam:lab.fam||[]}; return REC; }
+// the details that decide the ICS row (L shaped or straight, adjustable or fixed height…), answered from the crop that shows each
+// one most clearly. The person can change any answer with one tap, because small details are hard to see in a photo.
+const famResolve = (f, ans) => { const hit = f.res.find(([w]) => Object.entries(w).every(([k,v]) => ans[k]===v)); return hit ? hit[1] : null; };
+function readDetail(rec, code, crops){
+  const fi = rec.fam.findIndex(x => x.on.includes(code)); if (fi<0) return null;
+  const f = rec.fam[fi], ans = {}, sure = {};
+  for (const q of f.qs) { let bi = 0, bv = -1e9;
+    for (const c of crops) { const e = c.p && c.p.emb; if (!e) continue;
+      const sims = q.o.map(o => { let d = 0; const t = rec.AV[o.i]; for (let j=0;j<rec.D;j++) d += t[j]*e[j]; return d; });
+      sims.forEach((v, k) => { const rest = sims.filter((_,m) => m!==k), gap = v - rest.reduce((a,b)=>a+b,0)/rest.length; if (gap > bv) { bv = gap; bi = k; } }); }
+    ans[q.k] = q.o[bi].v; sure[q.k] = bv > 0.035; }
+  return {fi, ans, sure, code: famResolve(f, ans) || code}; }
 async function embedRegion(rec, img, sx, sy, sw, sh){
   const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d",{willReadFrequently:true});
   const s = Math.min(sw, sh); g.drawImage(img, sx+(sw-s)/2, sy+(sh-s)/2, s, s, 0, 0, 256, 256);
@@ -1338,9 +1353,26 @@ async function embedRegion(rec, img, sx, sy, sw, sh){
   const out = await rec.sess.run({pixel_values: new ort.Tensor("float32", x, [1,3,256,256])}); const v = out[Object.keys(out)[0]].data;
   let n = 0; for (let j=0;j<rec.D;j++) n += v[j]*v[j]; n = Math.sqrt(n);
   const sims = rec.V.map(t => { let d = 0; for (let j=0;j<rec.D;j++) d += t[j]*v[j]; return 100*d/n; });
-  const m = Math.max(...sims), e = sims.map(s => Math.exp(s-m)), z = e.reduce((a,b)=>a+b,0); return e.map(x => x/z); }
+  const m = Math.max(...sims), e = sims.map(s => Math.exp(s-m)), z = e.reduce((a,b)=>a+b,0); const out2 = e.map(x => x/z);
+  const emb = new Float32Array(rec.D); for (let j=0;j<rec.D;j++) emb[j] = v[j]/n; out2.emb = emb; return out2; }
+// one row per item whose details decide its ICS row: the guess is ticked, and one tap changes it (and the item in the list)
+function detailRows(res, counts, redraw){
+  const out = [];
+  for (const [code0, d] of (res.detail || new Map())) { if (!counts.has(code0)) continue;
+    const f = res.fam[d.fi]; let code = code0; const ans = Object.assign({}, d.ans);
+    const name = el("div",{class:"note",style:"margin:2px 0 6px"}), box = el("div",{class:"detrow"});
+    const show = () => { const o = icsByCode(code); name.replaceChildren(el("span",{text: o ? o.n : code}), o && o.extra ? el("span",{class:"chip bad",style:"margin-left:6px;font-size:13px",text:"Not in ICS 1.11"}) : ""); };
+    const qs = f.qs.map(q => el("div",{class:"opts",style:"margin:4px 0"}, ...q.o.map(o => { const b = el("button",{type:"button",class:"optb"+(ans[q.k]===o.v?" on":""),text:o.l,onclick:()=>{
+        ans[q.k] = o.v; const nc = famResolve(f, ans); if (nc && nc!==code) { const k = counts.get(code)||1; counts.delete(code); counts.set(nc, Math.max(counts.get(nc)||0, k)); code = nc; redraw(); }
+        [...b.parentNode.children].forEach(x => x.classList.toggle("on", x===b)); show(); }}); return b; })));
+    show();
+    out.push(el("div",{class:"detbox",style:"margin-top:10px;padding:10px;border:1.5px solid var(--line);border-radius:12px"},
+      el("b",{text:f.t+": is this right?"}), name, ...qs,
+      Object.values(d.sure).some(x => !x) ? el("div",{class:"note",text:"Not clear in the photo. Please check and tap the right one."}) : null));
+  }
+  return out; }
 async function photosToItems(files, onStep, likely){   // likely: kinds usual in this kind of room, weighted up
-  const rec = await getRec(onStep), best = new Map(), codes = new Map(); let people = 0;
+  const rec = await getRec(onStep), best = new Map(), codes = new Map(), detail = new Map(); let people = 0;
   for (let f=0; f<files.length; f++) {
     onStep && onStep("Looking at photo "+(f+1)+" of "+files.length+"…");
     const img = await createImageBitmap(files[f]), W = img.width, H = img.height, S = Math.min(W,H)*0.55, cells = [];
@@ -1354,6 +1386,7 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     for (const cl of [{p:whole, r:-1, c:-1}, ...cells]) { const i = top(cl.p), code = rec.codes[i];
       if (code==="bg:person" && cl.p[i]>0.5) people++;
       if (code.startsWith("bg:") || cl.p[i] < (cl.r<0 ? 0.3 : 0.4)) continue; (seen.get(code) || seen.set(code, []).get(code)).push(cl); }
+    { const merged = new Map(); for (const [code, L] of seen) { const d = readDetail(rec, code, L), c2 = d ? d.code : code; if (d && !detail.has(c2)) detail.set(c2, d); merged.set(c2, (merged.get(c2)||[]).concat(L)); } seen.clear(); for (const [k,v] of merged) seen.set(k, v); }
     for (const [code, L] of seen) {   // touching cells showing the same kind are one item
       const grid = L.filter(x => x.r>=0), left = new Set(grid.map(x => x.r*3+x.c)); let n = 0;
       while (left.size) { n++; const q = [left.values().next().value]; left.delete(q[0]);
@@ -1365,7 +1398,7 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     try { onStep && onStep("Reading labels in photo "+(f+1)+"…"); const w = await getOcr(); const t = (await w.recognize(big)).data.text || "";
       for (const line of t.split("\n")) { const id = findAssetId(line); if (id) codes.set(id, (codes.get(id)||0)+1); } } catch(e) {}
     img.close && img.close(); }
-  return {items: best, codes: [...codes.keys()], people}; }
+  return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam}; }
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
 async function addAssetAt(o, room, plan, x, y){
   const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let key = null;
@@ -1955,7 +1988,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1942";
+const PACK_VERSION = "2026-12-08-0751";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1988,16 +2021,22 @@ async function contentKey(){
   if (!k) throw {code:"nokey"};
   return crypto.subtle.importKey("raw", unb64(k), "AES-GCM", false, ["decrypt"]);
 }
+// Items fixed to the wall, ceiling or floor are not part of the transfer: only group 2 and 3 items that can be moved
+// (plugged in is fine, e.g. a fridge on a power point). Same rule as tools/attached.py.
+const ATTACHED = /\b(wall|ceiling|pendant|bulkhead|surface)[ -]?mount|^(BLACKBOARD|NOTICEBOARD|WHITEBOARD|NOTICEBOARD\/WHITEBOARD): fixed|^MIRROR: hinged|^PENDANT:|^SERVICES PANEL|^CURTAIN:|^GATE:|^LASER: positioning|^LIGHT: operating, (2 arm|single, 550)|fixed pedestal|^TABLE: patient, fixed/i;
+const ON_MOVABLE = /(crib|trolley|desk|underdesk|chair|bed) mounted|attached to bed/i;
+const isAttached = o => { const n = String(o && o.n || ""); return !!o && (o.bg==="1" || (ATTACHED.test(n) && !ON_MOVABLE.test(n)) || ((o.gc==="FIDI" || o.gc==="FIHR") && o.bg==="2" && !ON_MOVABLE.test(n))); };
+function dropAttached(p){ if (p && p.lists && p.lists.ics && !p._trim) { p.lists.ics = p.lists.ics.filter(o => !isAttached(o)); p._trim = 1; } }
 async function openPack(code){
   let p = await Store.getKV("lists"); if (p && p.fmt!==2) p = null;
   if (!p && !code && savedCode()) { try { p = await fetchPack(savedCode()); await Store.setKV("lists", p); } catch(e) { p = null; } }   // works offline: the lists file is kept on the phone
   if (code) {
     try { p = await fetchPack(code); await Store.setKV("lists", p); try { localStorage.setItem(NS+"code", cleanCode(code)); } catch(e) {} }
     catch(e) { if (!p) throw e; }
-    applyConfig(p && p.config); return p;
+    applyConfig(p && p.config); dropAttached(p); return p;
   }
   if (p && p.packVersion!==PACK_VERSION && savedCode() && Store.online()) refreshPack(savedCode());
-  applyConfig(p && p.config); return p;
+  applyConfig(p && p.config); dropAttached(p); return p;
 }
 // A wrong-looking lists file can come from a captive Wi-Fi page or a half-finished download. Check again before locking.
 async function packReallyChanged(){
