@@ -1182,23 +1182,44 @@ const FOOT = [[/BARIATRIC.*BED|BED.*BARIATRIC/i,1300,2300],[/BASSINET|COT\b|CRIB
 function footprint(e){   // width and depth in mm: the item's own sizes if typed, else from its dRofus name, else typical for its kind
   const own = String(e.dims||""), w = own.match(/(\d{3,4})\s*W\b/i), d = own.match(/(\d{3,4})\s*D\b/i), plain = own.match(/^\s*(\d{3,4})\s*[x×*]\s*(\d{3,4})/);
   if (plain) return [+plain[1], +plain[2]]; if (w && d) return [+w[1], +d[1]];
-  const n = String(e.icsName||e.name||"").toUpperCase(), nw = n.match(/(\d{3,4})W\b/), nd = n.match(/(\d{3,4})D\b/); if (nw && nd) return [+nw[1], +nd[1]];
+  const n = String(e.icsName||e.name||"").toUpperCase(), cw = n.match(/(\d{3,4})\/(\d{3,4})W\b/); if (cw) return [+cw[1], 1100];   // corner workstation: main arm, a little deeper for the return
+  const nw = n.match(/(\d{3,4})W\b/), nd = n.match(/(\d{3,4})D\b/); if (nw && nd) return [+nw[1], +nd[1]];
   for (const [re,a,b] of FOOT) if (re.test(n)) return [a,b];
   return [500,500]; }
 const entRec = t => (cur && cur.key===t.key) ? cur : records.find(r => r.key===t.key) || (MV_ARC||[]).find(a => a.key===t.key) || {};
-// lay new items out inside the room without overlapping each other or what is already there (largest first)
-function layoutInRoom(b, W, H, sizes, taken){
+// lay new items out inside the room without overlapping each other or what is already there (largest first).
+// Desks, cabinets, shelving and beds go against a wall with their back to it; chairs go at a desk (or the bed);
+// computers, phones and printers sit on a desk; the rest goes in the free floor nearest the middle.
+const KIND_WALL = /WORKSTATION|DESK|CABINET|CUPBOARD|BOOKCASE|SHELV|LOCKER|WARDROBE|FRIDGE|REFRIG|PEDESTAL|\bBED\b|COUCH|BENCH|WHITEBOARD/i, KIND_SEAT = /CHAIR|STOOL/i, KIND_TOP = /COMPUTER|TELEPHONE|PRINTER|KEYBOARD|DISPLAY SCREEN|PUMP: patient controlled|MICROWAVE|KETTLE|TOASTER/i;
+function layoutInRoom(b, W, H, items, taken){   // items: [{w, d, n}]
   const PLAN_PER_MM = ppm(b.p), toMm = ([x,y]) => [x*W/PLAN_PER_MM, y*H/PLAN_PER_MM], poly = b.pts.map(toMm);
   const inside = (x,y) => inPoly(x, y, poly), xs = poly.map(q=>q[0]), ys = poly.map(q=>q[1]);
-  const cx = xs.reduce((a,v)=>a+v,0)/xs.length, cy = ys.reduce((a,v)=>a+v,0)/ys.length, gap = 350;
-  const boxes = (taken||[]).map(([x,y,w,d]) => { const [X,Y] = toMm([x,y]); return [X-w/2, Y-d/2, X+w/2, Y+d/2]; });
+  const cx = xs.reduce((a,v)=>a+v,0)/xs.length, cy = ys.reduce((a,v)=>a+v,0)/ys.length, gap = 250;
+  const wallPt = (x,y) => { let best = null, bd = 1e12; for (let i=0;i<poly.length;i++) { const [ax,ay] = poly[i], [bx,by] = poly[(i+1)%poly.length], vx = bx-ax, vy = by-ay, L = vx*vx+vy*vy || 1;
+      const t = Math.max(0, Math.min(1, ((x-ax)*vx+(y-ay)*vy)/L)), px = ax+t*vx, py = ay+t*vy, d = Math.hypot(px-x, py-y); if (d<bd) { bd = d; best = [px, py, d]; } } return best; };
+  const boxes = (taken||[]).map(([x,y,w,d]) => { const [X,Y] = toMm([x,y]); return [X-w/2, Y-d/2, X+w/2, Y+d/2, "x"]; });
   const free = (x0,y0,x1,y1) => [[x0,y0],[x1,y0],[x0,y1],[x1,y1],[(x0+x1)/2,(y0+y1)/2]].every(([x,y]) => inside(x,y)) && !boxes.some(q => x0 < q[2]+gap && x1+gap > q[0] && y0 < q[3]+gap && y1+gap > q[1]);
-  const cand = []; for (let x = Math.min(...xs); x <= Math.max(...xs); x += 100) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 100) if (inside(x,y)) cand.push([x, y, Math.hypot(x-cx, y-cy)]);
-  cand.sort((a,b) => a[2]-b[2]);
-  const order = sizes.map((s,i) => [i, s[0]*s[1]]).sort((a,b) => b[1]-a[1]), out = new Array(sizes.length).fill(null);
-  for (const [i] of order) { const [w,d] = sizes[i];
-    for (const [x,y] of cand) { for (const [ww,dd] of [[w,d],[d,w]]) { const x0 = x-ww/2, y0 = y-dd/2;
-      if (free(x0, y0, x0+ww, y0+dd)) { boxes.push([x0, y0, x0+ww, y0+dd]); out[i] = [x*PLAN_PER_MM/W, y*PLAN_PER_MM/H, ww===w ? 0 : 90]; break; } } if (out[i]) break; } }
+  const cand = []; for (let x = Math.min(...xs); x <= Math.max(...xs); x += 75) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 75) if (inside(x,y)) cand.push([x, y]);
+  const out = new Array(items.length).fill(null), desks = [];
+  const rank = it => KIND_TOP.test(it.n) ? 3 : KIND_SEAT.test(it.n) ? 2 : KIND_WALL.test(it.n) ? 0 : 1;
+  const order = items.map((it,i) => [i, rank(it), it.w*it.d]).sort((a,b) => a[1]-b[1] || b[2]-a[2]);
+  for (const [i, rk] of order) { const {w, d, n} = items[i];
+    if (rk===3) {   // on a desk: no floor space needed
+      const dk = desks.length ? desks[(desks.filter(x => x.used).length) % desks.length] : null;
+      if (dk) { dk.used = (dk.used||0)+1; const off = (dk.used-1)*250 - 200; out[i] = [(dk.x + Math.cos(dk.a)*off)*PLAN_PER_MM/W, (dk.y + Math.sin(dk.a)*off)*PLAN_PER_MM/H, dk.r]; continue; } }
+    let best = null, bs = 1e12;
+    for (const [x,y] of cand) for (const r of [0, 90, 180, 270]) {
+      const sw = r%180 ? d : w, sd = r%180 ? w : d, x0 = x-sw/2, y0 = y-sd/2; if (!free(x0, y0, x0+sw, y0+sd)) continue;
+      let sc;
+      if (rk===0) { const wp = wallPt(x, y), back = [Math.sin(r*Math.PI/180), -Math.cos(r*Math.PI/180)], to = [(wp[0]-x)/(wp[2]||1), (wp[1]-y)/(wp[2]||1)];
+        sc = Math.abs(wp[2] - d/2 - 60) + (1 - (back[0]*to[0] + back[1]*to[1]))*800; }      // back flat against the nearest wall
+      else if (rk===2 && desks.length) { const dk = desks.reduce((a,q) => (q.seats||0) < (a.seats||0) ? q : a, desks[0]); sc = Math.hypot(x-dk.fx, y-dk.fy) + (r===(dk.r+180)%360 ? 0 : 300); }
+      else sc = Math.hypot(x-cx, y-cy);
+      if (sc < bs) { bs = sc; best = [x, y, r, sw, sd]; } }
+    if (!best) continue;
+    const [x, y, r, sw, sd] = best; boxes.push([x-sw/2, y-sd/2, x+sw/2, y+sd/2]); out[i] = [x*PLAN_PER_MM/W, y*PLAN_PER_MM/H, r];
+    if (rk===0 && /WORKSTATION|DESK|BED\b|COUCH/i.test(n)) { const a = r*Math.PI/180; desks.push({x, y, r, a, fx: x - Math.sin(a)*(d/2+450), fy: y + Math.cos(a)*(d/2+450)}); }   // a seat goes in front
+    if (rk===2 && desks.length) { const dk = desks.reduce((a,q) => (q.seats||0) < (a.seats||0) ? q : a, desks[0]); dk.seats = (dk.seats||0)+1; } }
   return out; }
 const roomOfKey = k => ((cur && cur.key===k) ? cur : records.find(r => r.key===k) || (MV_ARC||[]).find(a => a.key===k) || {}).roomNo || "";
 // an item whose spot is outside its own room's outline (placed before this check, or moved to another plan spot)
@@ -1241,7 +1262,7 @@ function openRoomMode(){
       if (!list.length) pal.append(el("div",{class:"note",text: type ? "No suggestions for this kind of room. Search below." : "Pick the kind of room to see what it usually has, or search below."}));
       else { if (type) pal.append(el("div",{class:"cap",text:"Usually in "+(type.t.toLowerCase().startsWith("other") ? "this room" : (/^[aeiou]/i.test(type.t) ? "an " : "a ")+type.t.toLowerCase())+(type.from ? " (taken from the new building's design sheets)" : "")+". Tap once for each one there:"})); list.forEach(o => pal.append(tile(o))); }
       refreshGo(); };
-    const drawTypes = () => { types.replaceChildren(...ROOM_TYPES.map(t => el("button",{type:"button",class:"optb","aria-pressed":type===t?"true":"false",onclick:()=>{ type = t; drawTypes(); drawPal(); }}, t.t))); };
+    const drawTypes = () => { types.replaceChildren(...ROOM_TYPES.map(t => el("button",{type:"button",class:"optb","aria-pressed":type===t?"true":"false",onclick:()=>{ type = t; if (t.preset && !counts.size) { for (const [c,n] of Object.entries(t.preset)) if (icsByCode(c)) counts.set(c, n); info.textContent = (info.textContent ? info.textContent+" · " : "")+"Filled in like "+t.presetFrom+". Change the numbers to match this room."; } drawTypes(); drawPal(); }}, t.t))); };
     const setRoom = () => { const c = roomCode(inp.value) || inp.value.trim().toUpperCase(); if (c===room && info.textContent) return; room = c; const nm = roomNameOf(c), s = roomSpot(c);
       info.textContent = !c ? "" : [nm || c, s ? "on "+planName(s.p) : (planForRoom(c) ? "not found on the plan, you can place items yourself" : "")].filter(Boolean).join(" · ");
       const t = roomTypeFor(nm); if (t && !counts.size) { type = t; drawTypes(); }
@@ -1337,7 +1358,7 @@ async function makeRoomAssets(room, counts, at){
   let lay = null; { const b = BOUNDS[room]; if (!at && b && spot && spot.p===b.p) {
     const pm0 = MAPS.plans.find(p => p.id===b.p) || {w:2384, h:3370};
     const taken = records.filter(r => r.roomNo===room && hasMarks(r) && r.loc.p===b.p).map(r => { const m = r.loc.m.find(q => q.t==="pin"); const [w,d] = footprint(r); return m ? [m.x, m.y, w, d] : null; }).filter(Boolean);
-    lay = layoutInRoom(b, pm0.w, pm0.h, all.map(c => { const q = icsByCode(c); return footprint({icsName: q ? q.n : ""}); }), taken); } }
+    lay = layoutInRoom(b, pm0.w, pm0.h, all.map(c => { const q = icsByCode(c), [w,d] = footprint({icsName: q ? q.n : ""}); return {w, d, n: q ? q.n : ""}; }), taken); } }
   const pm = spot && MAPS.plans.find(p => p.id===spot.p), W = pm ? pm.w : 2384, H = pm ? pm.h : 3370;
   const cols = Math.min(4, Math.ceil(Math.sqrt(all.length))), rows = Math.ceil(all.length/cols);
   for (let i=0;i<all.length;i++) {
@@ -1895,7 +1916,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1645";
+const PACK_VERSION = "2026-12-07-1651";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
