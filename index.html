@@ -1169,14 +1169,14 @@ function clampIn(b, x, y){ if (inPoly(x, y, b.pts)) return null;
   return [best[0]+(cx-best[0])*0.06, best[1]+(cy-best[1])*0.06]; }
 // real size: plan units per millimetre (calibrated so the plans' single bedrooms come out at the standard 16.5 m²)
 let PLAN_PER_MM = 0.01627;
-const FOOT = [[/BARIATRIC.*BED|BED.*BARIATRIC/,1300,2300],[/BASSINET|COT\b|CRIB/,500,900],[/HUMIDICRIB|INCUBATOR|RESUSCITAIRE/,800,1000],[/\bBED\b|STRETCHER|TROLLEY: patient/,1000,2200],
- [/COUCH|EXAMINATION TABLE/,700,1900],[/OVERBED/,900,450],[/BEDSIDE|LOCKER: bedside|CABINET: bedside/,450,500],[/RECLINER/,800,1000],[/CHAIR: patient|CHAIR: bariatric/,700,800],
- [/WHEELCHAIR/,650,1050],[/HOIST|LIFTER: patient, mobile|LIFTER: patient$/,700,1200],[/COMMODE|CHAIR: shower/,600,600],[/LOUNGE: 3|SOFA/,1900,850],[/LOUNGE: 2/,1400,850],[/LOUNGE: 1|ARMCHAIR/,850,850],
- [/CHAIR: office/,650,650],[/STOOL/,450,450],[/CHAIR/,550,600],[/WORKSTATION: corner|L SHAPED/,1800,1500],[/WORKSTATION/,1600,750],[/DESK/,1500,750],[/PEDESTAL/,420,500],
- [/FILING CABINET|CABINET: filing/,470,620],[/BOOKCASE/,900,350],[/CUPBOARD|CABINET|WARDROBE/,900,500],[/SHELVING|SHELF/,900,400],[/RESUSCITATION|CRASH/,750,600],
- [/LINEN|LAUNDRY/,1000,600],[/TROLLEY|CART/,900,550],[/IV STAND|IV POLE|DRIP/,600,600],[/PUMP|MONITOR|DEFIBRILLATOR/,350,300],[/WORKSTATION ON WHEELS/,600,600],
- [/BIN.*(240|660)|WHEELIE/,600,730],[/BIN/,350,350],[/FRIDGE|REFRIGERATOR|FREEZER/,600,650],[/TABLE: round|TABLE.*diam/,900,900],[/TABLE: coffee/,600,600],[/TABLE/,1200,750],
- [/WHITEBOARD: mobile/,1200,600],[/COMPUTER|DISPLAY SCREEN|PRINTER|TELEPHONE|MICROWAVE|KETTLE|TOASTER/,450,350],[/SCALES/,450,450]];
+const FOOT = [[/BARIATRIC.*BED|BED.*BARIATRIC/i,1300,2300],[/BASSINET|COT\b|CRIB/i,500,900],[/HUMIDICRIB|INCUBATOR|RESUSCITAIRE/i,800,1000],[/\bBED\b|STRETCHER|TROLLEY: patient/i,1000,2200],
+ [/COUCH|EXAMINATION TABLE/i,700,1900],[/OVERBED/i,900,450],[/BEDSIDE|LOCKER: bedside|CABINET: bedside/i,450,500],[/RECLINER/i,800,1000],[/CHAIR: patient|CHAIR: bariatric/i,700,800],
+ [/WHEELCHAIR/i,650,1050],[/HOIST|LIFTER: patient, mobile|LIFTER: patient$/i,700,1200],[/COMMODE|CHAIR: shower/i,600,600],[/LOUNGE: 3|SOFA/i,1900,850],[/LOUNGE: 2/i,1400,850],[/LOUNGE: 1|ARMCHAIR/i,850,850],
+ [/CHAIR: office/i,650,650],[/STOOL/i,450,450],[/CHAIR/i,550,600],[/WORKSTATION: corner|L SHAPED/i,1800,1500],[/WORKSTATION/i,1600,750],[/DESK/i,1500,750],[/PEDESTAL/i,420,500],
+ [/FILING CABINET|CABINET: filing/i,470,620],[/BOOKCASE/i,900,350],[/CUPBOARD|CABINET|WARDROBE/i,900,500],[/SHELVING|SHELF/i,900,400],[/RESUSCITATION|CRASH/i,750,600],
+ [/LINEN|LAUNDRY/i,1000,600],[/TROLLEY|CART/i,900,550],[/IV STAND|IV POLE|DRIP/i,600,600],[/PUMP|MONITOR|DEFIBRILLATOR/i,350,300],[/WORKSTATION ON WHEELS/i,600,600],
+ [/BIN.*(240|660)|WHEELIE/i,600,730],[/BIN/i,350,350],[/FRIDGE|REFRIGERATOR|FREEZER/i,600,650],[/TABLE: round|TABLE.*diam/i,900,900],[/TABLE: coffee/i,600,600],[/TABLE/i,1200,750],
+ [/WHITEBOARD: mobile/i,1200,600],[/COMPUTER|DISPLAY SCREEN|PRINTER|TELEPHONE|MICROWAVE|KETTLE|TOASTER/i,450,350],[/SCALES/i,450,450]];
 function footprint(e){   // width and depth in mm: the item's own sizes if typed, else from its dRofus name, else typical for its kind
   const own = String(e.dims||""), w = own.match(/(\d{3,4})\s*W\b/i), d = own.match(/(\d{3,4})\s*D\b/i), plain = own.match(/^\s*(\d{3,4})\s*[x×*]\s*(\d{3,4})/);
   if (plain) return [+plain[1], +plain[2]]; if (w && d) return [+w[1], +d[1]];
@@ -1184,6 +1184,20 @@ function footprint(e){   // width and depth in mm: the item's own sizes if typed
   for (const [re,a,b] of FOOT) if (re.test(n)) return [a,b];
   return [500,500]; }
 const entRec = t => (cur && cur.key===t.key) ? cur : records.find(r => r.key===t.key) || (MV_ARC||[]).find(a => a.key===t.key) || {};
+// lay new items out inside the room without overlapping each other or what is already there (largest first)
+function layoutInRoom(b, W, H, sizes, taken){
+  const toMm = ([x,y]) => [x*W/PLAN_PER_MM, y*H/PLAN_PER_MM], poly = b.pts.map(toMm);
+  const inside = (x,y) => inPoly(x, y, poly), xs = poly.map(q=>q[0]), ys = poly.map(q=>q[1]);
+  const cx = xs.reduce((a,v)=>a+v,0)/xs.length, cy = ys.reduce((a,v)=>a+v,0)/ys.length, gap = 350;
+  const boxes = (taken||[]).map(([x,y,w,d]) => { const [X,Y] = toMm([x,y]); return [X-w/2, Y-d/2, X+w/2, Y+d/2]; });
+  const free = (x0,y0,x1,y1) => [[x0,y0],[x1,y0],[x0,y1],[x1,y1],[(x0+x1)/2,(y0+y1)/2]].every(([x,y]) => inside(x,y)) && !boxes.some(q => x0 < q[2]+gap && x1+gap > q[0] && y0 < q[3]+gap && y1+gap > q[1]);
+  const cand = []; for (let x = Math.min(...xs); x <= Math.max(...xs); x += 100) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 100) if (inside(x,y)) cand.push([x, y, Math.hypot(x-cx, y-cy)]);
+  cand.sort((a,b) => a[2]-b[2]);
+  const order = sizes.map((s,i) => [i, s[0]*s[1]]).sort((a,b) => b[1]-a[1]), out = new Array(sizes.length).fill(null);
+  for (const [i] of order) { const [w,d] = sizes[i];
+    for (const [x,y] of cand) { for (const [ww,dd] of [[w,d],[d,w]]) { const x0 = x-ww/2, y0 = y-dd/2;
+      if (free(x0, y0, x0+ww, y0+dd)) { boxes.push([x0, y0, x0+ww, y0+dd]); out[i] = [x*PLAN_PER_MM/W, y*PLAN_PER_MM/H, ww===w ? 0 : 90]; break; } } if (out[i]) break; } }
+  return out; }
 const roomOfKey = k => ((cur && cur.key===k) ? cur : records.find(r => r.key===k) || (MV_ARC||[]).find(a => a.key===k) || {}).roomNo || "";
 // an item whose spot is outside its own room's outline (placed before this check, or moved to another plan spot)
 function outsideRoom(r){ const b = BOUNDS[r && r.roomNo]; if (!b || !hasMarks(r) || r.loc.p!==b.p) return false;
@@ -1310,9 +1324,9 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
 // ---- 3D room: the room's outline as a floor, its items as simple 3D models at their real size ----
 // One finger: turn round the room (or drag the selected item). Two fingers pushed up/down: tilt. Pinch: zoom,
 // or, with an item selected, make it bigger or smaller; twist turns it. Items cannot leave the room outline.
-const HEIGHT = [[/BED|STRETCHER|COUCH/,900],[/OVERBED|TABLE/,750],[/BEDSIDE|LOCKER/,850],[/WORKSTATION|DESK/,740],[/CHAIR|STOOL|LOUNGE|RECLINER|COMMODE|WHEELCHAIR/,900],
- [/BOOKCASE|CUPBOARD|CABINET: tall|WARDROBE|SHELVING|FRIDGE|REFRIGERATOR/,1800],[/FILING|CABINET|PEDESTAL/,1300],[/IV STAND|IV POLE|HOIST|LIFTER/,1900],
- [/BIN.*(240|660)/,1070],[/BIN/,600],[/TROLLEY|CART|LINEN/,1000],[/WHITEBOARD/,1800],[/PUMP|MONITOR|COMPUTER|PRINTER|TELEPHONE|DISPLAY/,450]];
+const HEIGHT = [[/BED|STRETCHER|COUCH/i,900],[/OVERBED|TABLE/i,750],[/BEDSIDE|LOCKER/i,850],[/WORKSTATION|DESK/i,740],[/CHAIR|STOOL|LOUNGE|RECLINER|COMMODE|WHEELCHAIR/i,900],
+ [/BOOKCASE|CUPBOARD|CABINET: tall|WARDROBE|SHELVING|FRIDGE|REFRIGERATOR/i,1800],[/FILING|CABINET|PEDESTAL/i,1300],[/IV STAND|IV POLE|HOIST|LIFTER/i,1900],
+ [/BIN.*(240|660)/i,1070],[/BIN/i,600],[/TROLLEY|CART|LINEN/i,1000],[/WHITEBOARD/i,1800],[/PUMP|MONITOR|COMPUTER|PRINTER|TELEPHONE|DISPLAY/i,450]];
 const heightOf = e => { const own = String(e.dims||"").match(/(\d{3,4})\s*H\b/i); if (own) return +own[1]; const n = String(e.icsName||e.name||"").toUpperCase(), h = n.match(/(\d{3,4})H\b/); if (h) return +h[1];
   for (const [re,v] of HEIGHT) if (re.test(n)) return v; return 800; };
 async function open3D(room, b, entOf, saveEnt, after){
@@ -1326,28 +1340,86 @@ async function open3D(room, b, entOf, saveEnt, after){
   const close = () => { cancelAnimationFrame(raf); ren.dispose(); ov.remove(); after(); };
   ov.append(el("div",{class:"v3dbar"}, el("b",{text:room+" in 3D · "+ents.length+" item"+(ents.length===1?"":"s")}), el("button",{type:"button",class:"btn primary",text:"Done",onclick:close})), cvs, msg);
   document.body.append(ov);
-  const ren = new T.WebGLRenderer({canvas:cvs, antialias:true}); ren.setPixelRatio(Math.min(2, devicePixelRatio)); ren.setClearColor(0xeef2f5);
+  const ren = new T.WebGLRenderer({canvas:cvs, antialias:true}); ren.setPixelRatio(Math.min(2, devicePixelRatio)); ren.setClearColor(0xe9eef2);
+  ren.outputColorSpace = T.SRGBColorSpace; ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05; ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(45, 1, 50, 100000);
-  scene.add(new T.HemisphereLight(0xffffff, 0x99a3ad, 1.1)); const sun = new T.DirectionalLight(0xffffff, 1.1); sun.position.set(3000, 8000, 4000); scene.add(sun);
+  const pm = new T.PMREMGenerator(ren); scene.environment = pm.fromScene(new T.RoomEnvironment(), 0.04).texture;   // soft indoor light from all round
+  const sun = new T.DirectionalLight(0xffffff, 1.4); sun.position.set(2500, 7000, 3500); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0004; scene.add(sun);
   // floor = the room outline (no walls), with a dashed edge
   const shape = new T.Shape(poly.map(([x,z]) => new T.Vector2(x-cx, -(z-cz))));
-  const floor = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshLambertMaterial({color:0xdfe8f3, side:T.DoubleSide})); floor.rotation.x = -Math.PI/2; scene.add(floor);
+  const floor = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshStandardMaterial({color:0xd5dde3, roughness:0.75, side:T.DoubleSide})); floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
   const edge = new T.LineLoop(new T.BufferGeometry().setFromPoints(poly.map(([x,z]) => new T.Vector3(x-cx, 2, z-cz))), new T.LineBasicMaterial({color:0x2b6fd6})); scene.add(edge);
   const grid = new T.GridHelper(20000, 20, 0xc9d3dc, 0xdde4ea); grid.position.y = -2; scene.add(grid);
-  const mat = c => new T.MeshLambertMaterial({color:c}), box = (w,h,d,c,x=0,y=0,z=0) => { const m = new T.Mesh(new T.BoxGeometry(w,h,d), mat(c)); m.position.set(x,y+h/2,z); return m; };
-  const cyl = (r,h,c,x=0,y=0,z=0) => { const m = new T.Mesh(new T.CylinderGeometry(r,r,h,20), mat(c)); m.position.set(x,y+h/2,z); return m; };
-  function model(e, w, d, h){   // simple shapes by kind; the back / head end is towards -z (the band on the plan)
+  // materials and parts, so the items look like the real thing (sizes in mm; the back / head end is towards -z)
+  const std = (c, r=0.6, m=0, o) => new T.MeshStandardMaterial(Object.assign({color:c, roughness:r, metalness:m}, o||{}));
+  const woodTex = (() => { const c = document.createElement("canvas"); c.width = 256; c.height = 256; const g = c.getContext("2d"); g.fillStyle = "#c89a63"; g.fillRect(0,0,256,256);
+    for (let i=0;i<70;i++) { g.strokeStyle = "rgba("+(120+Math.random()*40|0)+","+(80+Math.random()*30|0)+",40,"+(0.08+Math.random()*0.12)+")"; g.lineWidth = 1+Math.random()*2; g.beginPath(); const y = Math.random()*256; g.moveTo(0,y); g.bezierCurveTo(80,y+Math.random()*10-5,170,y+Math.random()*10-5,256,y+Math.random()*8-4); g.stroke(); }
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; return t; })();
+  const M = {metal:std(0x8d959c,0.35,0.7), chrome:std(0xdfe3e6,0.18,0.95), dark:std(0x3b4046,0.55,0.2), black:std(0x1f2226,0.5,0.1), white:std(0xf3f4f2,0.45),
+    offwhite:std(0xe4e1da,0.5), wood:std(0xffffff,0.55,0,{map:woodTex}), mattress:std(0xdce9f2,0.85), pillow:std(0xfbfcfd,0.9), vinylBlue:std(0x2e6aa6,0.5), vinylGreen:std(0x7fb6a6,0.7),
+    fabric:std(0x4c5a6b,0.95), rubber:std(0x26292c,0.8), steel:std(0xc7ccd0,0.3,0.85), red:std(0xc9302c,0.45), yellow:std(0xf2c230,0.5), green:std(0x2f7d3a,0.55), screen:std(0x0d1b2a,0.25,0,{emissive:0x1d4e7a, emissiveIntensity:0.35}),
+    glass:std(0xcfe8f5,0.1,0,{transparent:true, opacity:0.35})};
+  const add = (g, m) => { m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  const rb = (g, w,h,d, mt, x=0,y=0,z=0, r) => { const m = new T.Mesh(new T.RoundedBoxGeometry(Math.max(w,2),Math.max(h,2),Math.max(d,2), 3, Math.min(r!=null?r:Math.min(w,h,d)*0.12, w/2-0.5, h/2-0.5, d/2-0.5)), mt); m.position.set(x,y+h/2,z); return add(g, m); };
+  const cy = (g, r1,h, mt, x=0,y=0,z=0, r2) => { const m = new T.Mesh(new T.CylinderGeometry(r2!=null?r2:r1, r1, h, 24), mt); m.position.set(x,y+h/2,z); return add(g, m); };
+  const castor = (g, x, z, r=40) => { const w = new T.Mesh(new T.CylinderGeometry(r, r, 22, 18), M.rubber); w.rotation.z = Math.PI/2; w.position.set(x, r, z); add(g, w); cy(g, 8, 50, M.metal, x, r, z); };
+  const corners = (w, d, i=40) => [[-w/2+i,-d/2+i],[w/2-i,-d/2+i],[-w/2+i,d/2-i],[w/2-i,d/2-i]];
+  const handle = (g, x, y, z, len=120, vert=false) => { const m = new T.Mesh(new T.CylinderGeometry(7,7,len,10), M.chrome); if (!vert) m.rotation.z = Math.PI/2; m.position.set(x,y,z); add(g, m); };
+  const drawers = (g, w, h, d, n, mt, y0=60) => { rb(g, w, h-y0, d, mt, 0, y0, 0, 8); const fh = (h-y0-20)/n; for (let i=0;i<n;i++) { rb(g, w-30, fh-14, 12, mt, 0, y0+10+i*fh+7, d/2, 4); handle(g, 0, y0+10+i*fh+fh-35, d/2+22, Math.min(160, w*0.4)); } };
+  function model(e, w, d, h){
     const n = String(e.icsName||e.name||"").toUpperCase(), g = new T.Group();
-    if (/\bBED\b|STRETCHER|COUCH/.test(n)) { g.add(box(w,h*0.5,d,0x8a97a6), box(w*0.94,h*0.17,d*0.94,0xffffff,0,h*0.5,0), box(w,h,60,0x5b6b7c,0,0,-d/2+30)); }
-    else if (/BASSINET|COT\b/.test(n)) { g.add(box(w*0.2,h*0.6,d*0.2,0x8a97a6), box(w,h*0.4,d,0xcfe6f7,0,h*0.6,0)); }
-    else if (/CHAIR|RECLINER|STOOL|LOUNGE|COMMODE/.test(n)) { const seat = /STOOL/.test(n) ? h*0.7 : h*0.48; g.add(box(w,seat,d*0.85,0x2f6fb0,0,0,d*0.07)); if (!/STOOL/.test(n)) g.add(box(w,h,d*0.15,0x285f97,0,0,-d/2+d*0.075)); }
-    else if (/BEDSIDE|LOCKER/.test(n)) { g.add(box(w,h,d,0xd9cfc1), box(w*0.9,30,d*0.9,0xc8a274,0,h,0)); }
-    else if (/TABLE|WORKSTATION|DESK/.test(n)) { g.add(box(w,40,d,0xc8a274,0,h-40,0)); if (/OVERBED/.test(n)) g.add(cyl(30,h-40,0x8a97a6,-w/2+60,0,0), box(w*0.2,40,d,0x8a97a6,-w/2+w*0.1,0,0));
-      else for (const [sx,sz] of [[-1,-1],[1,-1],[-1,1],[1,1]]) g.add(box(50,h-40,50,0x5b6b7c,sx*(w/2-40),0,sz*(d/2-40))); }
-    else if (/IV STAND|IV POLE/.test(n)) { g.add(cyl(14,h,0xb8c1ca), cyl(w*0.35,40,0x5b6b7c)); }
-    else if (/BIN/.test(n)) { g.add(/240|660/.test(n) ? box(w,h,d,0x3b7a3b) : cyl(Math.min(w,d)/2,h,0x6b7785)); }
-    else if (/TROLLEY|CART|LINEN/.test(n)) { for (const y of [200, h-40]) g.add(box(w,30,d,0xb8c1ca,0,y,0)); for (const [sx,sz] of [[-1,-1],[1,-1],[-1,1],[1,1]]) g.add(cyl(14,h,0x7b8794,sx*(w/2-20),0,sz*(d/2-20))); }
-    else g.add(box(w,h,d,/FRIDGE|REFRIG/.test(n) ? 0xf4f6f8 : /PUMP|MONITOR|COMPUTER|DISPLAY|DEFIB/.test(n) ? 0x39424c : 0xd9cfc1));
+    if (/BASSINET|\bCOT\b/i.test(n)) { for (const [x,z] of corners(w,d,50)) castor(g,x,z,30); rb(g, w*0.7, 40, d*0.8, M.metal, 0, 70); cy(g, 25, h-420, M.metal, 0, 110, 0); rb(g, w, 260, d, M.glass, 0, h-260, 0, 30); rb(g, w*0.9, 50, d*0.9, M.mattress, 0, h-250, 0); }
+    else if (/\bBED\b|STRETCHER|TROLLEY: patient/i.test(n)) {   // hospital bed: castors, chassis, deck, mattress, pillow, head and foot boards, side rails
+      for (const [x,z] of corners(w,d,70)) castor(g,x,z,55); rb(g, w*0.7, 90, d*0.8, M.dark, 0, 120, 0, 10); rb(g, w*0.92, 40, d*0.9, M.metal, 0, 330, 0, 6);
+      rb(g, w*0.94, 160, d*0.88, M.mattress, 0, 370, d*0.02, 45); rb(g, w*0.6, 90, 330, M.pillow, 0, 530, -d/2+260, 40);
+      rb(g, w, 520, 45, M.offwhite, 0, 290, -d/2+25, 18); rb(g, w*0.96, 380, 45, M.offwhite, 0, 290, d/2-25, 18);
+      for (const sx of [-1,1]) { rb(g, 30, 220, d*0.32, M.white, sx*(w/2-5), 420, -d*0.2, 12); rb(g, 30, 200, d*0.3, M.white, sx*(w/2-5), 420, d*0.18, 12); } }
+    else if (/COUCH|EXAMINATION/i.test(n)) { rb(g, w*0.6, h-180, d*0.6, M.white, 0, 0, 0); rb(g, w, 120, d, M.vinylBlue, 0, h-120, 0, 30); rb(g, w, 100, d*0.3, M.vinylBlue, 0, h-60, -d/2+d*0.15, 30); }
+    else if (/WHEELCHAIR/i.test(n)) { for (const sx of [-1,1]) { const t = new T.Mesh(new T.TorusGeometry(290, 18, 10, 32), M.rubber); t.rotation.y = Math.PI/2; t.position.set(sx*w/2, 300, -d*0.1); add(g, t); }
+      castor(g,-w/2+80,d/2-60,40); castor(g,w/2-80,d/2-60,40); rb(g, w-80, 60, d*0.45, M.black, 0, 460, 0); rb(g, w-80, 420, 40, M.black, 0, 500, -d*0.25); rb(g, w-60, 20, 80, M.chrome, 0, 180, d/2-60); }
+    else if (/HOIST|LIFTER/i.test(n)) { for (const sx of [-1,1]) rb(g, 60, 60, d, M.metal, sx*(w/2-30), 30, 0); for (const [x,z] of corners(w,d,30)) castor(g,x,z,35); cy(g, 40, h, M.white, 0, 60, -d/2+80); rb(g, 60, 60, d*0.7, M.white, 0, h-60, -d/2+d*0.35); rb(g, 500, 30, 40, M.metal, 0, h-260, d*0.2); }
+    else if (/STOOL/i.test(n)) { for (let i=0;i<5;i++) { const a = i*Math.PI*2/5; rb(g, 40, 30, w*0.45, M.black, Math.sin(a)*w*0.22, 40, Math.cos(a)*w*0.22).rotation.y = a; castor(g, Math.sin(a)*w*0.42, Math.cos(a)*w*0.42, 25); } cy(g, 25, h-160, M.chrome, 0, 60); cy(g, w*0.42, 80, M.vinylBlue, 0, h-90); }
+    else if (/CHAIR: office|CHAIR: task|ERGONOMIC/i.test(n)) {   // office chair on a five-star base
+      for (let i=0;i<5;i++) { const a = i*Math.PI*2/5, arm = rb(g, 40, 35, w*0.45, M.black, Math.sin(a)*w*0.22, 45, Math.cos(a)*w*0.22); arm.rotation.y = a; castor(g, Math.sin(a)*w*0.43, Math.cos(a)*w*0.43, 28); }
+      cy(g, 25, 330, M.chrome, 0, 80); rb(g, w*0.8, 80, d*0.75, M.fabric, 0, 420, d*0.05, 30); rb(g, w*0.72, 520, 70, M.fabric, 0, 520, -d*0.33, 30).rotation.x = -0.12;
+      for (const sx of [-1,1]) { rb(g, 40, 200, 40, M.black, sx*w*0.42, 470, 0); rb(g, 70, 30, d*0.4, M.black, sx*w*0.42, 670, 0, 12); } }
+    else if (/RECLINER|CHAIR: patient|CHAIR: bariatric|CHAIR: high back/i.test(n)) {   // padded vinyl patient chair
+      rb(g, w*0.9, 120, d*0.85, M.dark, 0, 0, 0, 10); for (const [x,z] of corners(w,d,70)) castor(g,x,z,30);
+      rb(g, w*0.7, 170, d*0.7, M.vinylBlue, 0, 300, d*0.08, 50); rb(g, w*0.7, h-150, 160, M.vinylBlue, 0, 300, -d/2+90, 60).rotation.x = -0.15;
+      for (const sx of [-1,1]) rb(g, w*0.14, 330, d*0.75, M.vinylBlue, sx*(w/2-w*0.07), 280, 0, 40); }
+    else if (/LOUNGE|SOFA|ARMCHAIR/i.test(n)) { rb(g, w, 380, d, M.fabric, 0, 60, 0, 40); rb(g, w, 400, d*0.2, M.fabric, 0, 380, -d/2+d*0.1, 40); for (const sx of [-1,1]) rb(g, 150, 250, d, M.fabric, sx*(w/2-75), 380, 0, 40); for (const [x,z] of corners(w,d,60)) cy(g, 20, 60, M.dark, x, 0, z); }
+    else if (/COMMODE|CHAIR: shower/i.test(n)) { for (const [x,z] of corners(w,d,40)) { castor(g,x,z,35); cy(g, 16, h-80, M.white, x, 70, z); } rb(g, w, 60, d*0.9, M.white, 0, 480, 0, 20); rb(g, w*0.9, 300, 40, M.white, 0, 560, -d/2+30, 15); }
+    else if (/CHAIR/i.test(n)) {   // visitor chair: four legs, seat, back, arms
+      for (const [x,z] of corners(w,d,40)) cy(g, 14, 430, M.chrome, x, 0, z); rb(g, w*0.95, 70, d*0.9, /OFFICE AREAS|DINING/i.test(n) ? M.fabric : M.vinylGreen, 0, 430, 0, 25);
+      rb(g, w*0.92, 420, 50, /OFFICE AREAS|DINING/i.test(n) ? M.fabric : M.vinylGreen, 0, 500, -d/2+40, 25).rotation.x = -0.1; if (!/DINING|STACK|MEETING/i.test(n)) for (const sx of [-1,1]) rb(g, 40, 30, d*0.7, M.dark, sx*(w/2-15), 640, 0, 10); }
+    else if (/OVERBED/i.test(n)) { for (const z of [-d/2+30, d/2-30]) rb(g, w*0.6, 30, 40, M.metal, -w*0.15, 30, z); rb(g, 40, 30, d, M.metal, -w/2+50, 30, 0); for (const [x,z] of [[-w/2+40,-d/2+30],[-w/2+40,d/2-30],[w*0.15,-d/2+30],[w*0.15,d/2-30]]) castor(g,x,z,25);
+      cy(g, 30, h-60, M.metal, -w/2+50, 50, 0); rb(g, w, 30, d, M.wood, 0, h-30, 0, 8); }
+    else if (/BEDSIDE|LOCKER: bedside|CABINET: bedside/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,30); rb(g, w, h-90, d, M.offwhite, 0, 60, 0, 12); rb(g, w-30, 150, 12, M.white, 0, h-200, d/2, 6); handle(g, 0, h-120, d/2+20, 140); rb(g, w-30, h-300, 12, M.white, 0, 80, d/2, 6); handle(g, w/2-60, h-360, d/2+20, 120, true); rb(g, w+20, 30, d+20, M.wood, 0, h-30, 0, 8); }
+    else if (/WORKSTATION: corner|L SHAPED/i.test(n)) { const t = 750; rb(g, w, 28, t, M.wood, 0, h-28, -d/2+t/2, 6); rb(g, t, 28, d-t, M.wood, -w/2+t/2, h-28, t/2, 6); rb(g, 30, h-28, t-60, M.dark, w/2-30, 0, -d/2+t/2); rb(g, t-60, h-28, 30, M.dark, -w/2+t/2, 0, d/2-30); rb(g, w-80, 300, 20, M.dark, 0, h-330, -d/2+30); }
+    else if (/WORKSTATION|DESK|TABLE: meeting|TABLE: dining|TABLE: rect/i.test(n)) { rb(g, w, 28, d, M.wood, 0, h-28, 0, 6); if (/WORKSTATION|DESK/i.test(n)) { for (const sx of [-1,1]) rb(g, 30, h-28, d-60, M.dark, sx*(w/2-30), 0, 0); rb(g, w-80, 300, 20, M.dark, 0, h-330, -d/2+30); } else for (const [x,z] of corners(w,d,50)) cy(g, 22, h-28, M.metal, x, 0, z); }
+    else if (/TABLE: round|TABLE: coffee|TABLE.*DIAM/i.test(n)) { cy(g, w/2, 28, M.wood, 0, h-28); cy(g, 35, h-60, M.metal, 0, 30); cy(g, w*0.3, 30, M.dark, 0, 0); }
+    else if (/TABLE/i.test(n)) { rb(g, w, 28, d, M.wood, 0, h-28, 0, 6); for (const [x,z] of corners(w,d,50)) cy(g, 22, h-28, M.metal, x, 0, z); }
+    else if (/PEDESTAL/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,22); drawers(g, w, h, d, 3, M.dark, 45); }
+    else if (/FILING/i.test(n)) drawers(g, w, h, d, /4/i.test(n) ? 4 : 3, M.offwhite, 20);
+    else if (/BOOKCASE|SHELVING|SHELF/i.test(n)) { const wire = /WIRE|STORAGE SOLUTION/i.test(n), mt = wire ? M.steel : M.wood; for (const sx of [-1,1]) rb(g, wire ? 25 : 20, h, d, wire ? M.steel : M.dark, sx*(w/2-12), 0, 0, 4); if (!wire) rb(g, w, h, 10, M.dark, 0, 0, -d/2+5);
+      const nS = Math.max(3, Math.round(h/380)); for (let i=0;i<nS;i++) rb(g, w-30, 20, d-10, mt, 0, 40+i*(h-60)/(nS-1)-(i===nS-1?20:0), 0, 3); if (wire) for (const [x,z] of corners(w,d,25)) castor(g,x,z,30); }
+    else if (/FRIDGE|REFRIG|FREEZER/i.test(n)) { rb(g, w, h, d, /MEDIC|VACCINE|MONITORED/i.test(n) ? M.white : M.white, 0, 0, 0, 20); rb(g, w-20, h*0.62, 10, M.offwhite, 0, h*0.36, d/2, 6); handle(g, w/2-60, h*0.6, d/2+20, 300, true); if (/MEDIC|VACCINE/i.test(n)) rb(g, w-80, h*0.5, 6, M.glass, 0, h*0.42, d/2+8, 4); }
+    else if (/CUPBOARD|CABINET|WARDROBE|LOCKER/i.test(n)) { rb(g, w, h, d, /STEEL|LOCKER/i.test(n) ? M.dark : M.offwhite, 0, 0, 0, 10); for (const sx of [-1,1]) { rb(g, w/2-20, h-40, 10, /STEEL|LOCKER/i.test(n) ? M.dark : M.white, sx*(w/4), 20, d/2, 5); handle(g, sx*25, h*0.55, d/2+20, 160, true); } }
+    else if (/RESUSCITATION|CRASH/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,45); drawers(g, w, h-80, d, 5, M.red, 90); rb(g, w+40, 30, d+40, M.dark, 0, h-80, 0, 8); rb(g, 280, 160, 200, M.yellow, -w*0.15, h-50, 0, 20); }
+    else if (/MEDICATION|TROLLEY: medic/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,45); drawers(g, w, h-60, d, 6, M.offwhite, 90); rb(g, w+30, 30, d+30, M.dark, 0, h-60, 0, 8); }
+    else if (/LINEN|LAUNDRY/i.test(n)) { for (const [x,z] of corners(w,d,40)) { castor(g,x,z,40); cy(g, 14, h-90, M.steel, x, 80, z); } rb(g, w-80, h*0.6, d-80, /SOILED|DIRTY/i.test(n) ? std(0x3d6fb3,0.95) : M.pillow, 0, h*0.3, 0, 60); rb(g, w, 25, d, M.steel, 0, h-25, 0, 6); }
+    else if (/CLEANER|JANITOR/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,35); rb(g, w, 40, d, M.yellow, 0, 80, 0, 10); cy(g, 160, 300, M.yellow, -w*0.25, 120, 0, 150); rb(g, w*0.4, h-200, 30, M.yellow, w*0.25, 120, -d/2+20); cy(g, 15, 1300, M.chrome, -w*0.25, 120, d*0.2); }
+    else if (/TROLLEY|CART/i.test(n)) { for (const [x,z] of corners(w,d,40)) { castor(g,x,z,45); cy(g, 14, h-90, M.steel, x, 90, z); } for (const y of [250, h-30]) rb(g, w, 25, d, M.steel, 0, y, 0, 6); rb(g, 30, 30, d*0.8, M.chrome, w/2+30, h-80, 0); }
+    else if (/IV STAND|IV POLE|DRIP/i.test(n)) { for (let i=0;i<5;i++) { const a = i*Math.PI*2/5; rb(g, 30, 25, w*0.45, M.steel, Math.sin(a)*w*0.22, 50, Math.cos(a)*w*0.22).rotation.y = a; castor(g, Math.sin(a)*w*0.43, Math.cos(a)*w*0.43, 25); } cy(g, 14, h-80, M.chrome, 0, 75); for (let i=0;i<4;i++) { const a = i*Math.PI/2; cy(g, 6, 120, M.chrome, Math.sin(a)*60, h-60, Math.cos(a)*60); } }
+    else if (/PUMP|MONITOR|DEFIB|ECG|VENTILATOR|ULTRASOUND|SCANNER/i.test(n)) { if (/MOBILE|STAND|TROLLEY|VENTILATOR|ULTRASOUND|ECG/i.test(n)) { for (let i=0;i<5;i++) { const a = i*Math.PI*2/5; castor(g, Math.sin(a)*220, Math.cos(a)*220, 25); } cy(g, 20, 900, M.metal, 0, 60); rb(g, w, 280, d, M.offwhite, 0, 960, 0, 20); rb(g, w*0.8, 180, 10, M.screen, 0, 1010, d/2, 4); }
+      else { rb(g, w, h, d, M.offwhite, 0, 0, 0, 20); rb(g, w*0.7, h*0.45, 8, M.screen, 0, h*0.45, d/2, 4); } }
+    else if (/COMPUTER|DISPLAY|TELEVISION/i.test(n)) { rb(g, 220, 15, 180, M.black, 0, 0, 0); cy(g, 20, 120, M.black, 0, 15); rb(g, Math.max(w,540), 330, 30, M.black, 0, 130, 0, 8); rb(g, Math.max(w,540)-30, 300, 4, M.screen, 0, 145, 16, 2); }
+    else if (/TELEPHONE|PRINTER|MICROWAVE|KETTLE|TOASTER/i.test(n)) rb(g, w, h, d, /PRINTER|MICROWAVE/i.test(n) ? M.offwhite : M.black, 0, 0, 0, 30);
+    else if (/BIN.*(240|660)|WHEELIE/i.test(n)) { rb(g, w, h-60, d, /CLINICAL|YELLOW/i.test(n) ? M.yellow : M.green, 0, 40, 0, 30); rb(g, w+30, 50, d+30, /CLINICAL/i.test(n) ? M.yellow : M.green, 0, h-50, 0, 20); for (const sx of [-1,1]) { const t = new T.Mesh(new T.CylinderGeometry(100,100,40,20), M.rubber); t.rotation.z = Math.PI/2; t.position.set(sx*(w/2-20), 100, -d/2+60); add(g, t); } }
+    else if (/SHARPS/i.test(n)) rb(g, w, h*0.8, d, M.yellow, 0, 0, 0, 20);
+    else if (/BIN/i.test(n)) { cy(g, Math.min(w,d)/2*0.92, h-40, /CLINICAL/i.test(n) ? M.yellow : M.steel, 0, 0, 0, Math.min(w,d)/2*0.82); cy(g, Math.min(w,d)/2*0.95, 40, M.dark, 0, h-40); }
+    else if (/WHITEBOARD/i.test(n)) { for (const sx of [-1,1]) { rb(g, 40, 40, d, M.metal, sx*(w/2-20), 30, 0); castor(g, sx*(w/2-20), -d/2+40, 30); castor(g, sx*(w/2-20), d/2-40, 30); cy(g, 15, h-60, M.metal, sx*(w/2-20), 60); } rb(g, w, 900, 25, M.white, 0, h-1000, 0, 6); }
+    else rb(g, w, h, d, M.offwhite, 0, 0, 0, 20);
     return g; }
   const items = [];
   for (const t of ents) { const e = entRec(t), [fw,fd] = footprint(e), h = heightOf(e), g = new T.Group(); g.userData.t = t; g.userData.base = [fw,fd,h];
@@ -1358,7 +1430,8 @@ async function open3D(room, b, entOf, saveEnt, after){
     const e = entRec(sel.userData.t); msg.textContent = String(e.icsName||e.name||"Item").split(",")[0]+" · "+Math.round(w*s)+" × "+Math.round(d*s)+" mm. Drag to move, twist to turn, pinch to resize. Tap the floor to let go."; };
   // camera on a sphere round the room centre
   const span = Math.max(...poly.map(([x,z]) => Math.hypot(x-cx, z-cz)));
-  const C = {th: 0.6, ph: 0.9, r: span*2.6};
+  Object.assign(sun.shadow.camera, {left:-span-1500, right:span+1500, top:span+1500, bottom:-span-1500, near:100, far:20000}); sun.shadow.camera.updateProjectionMatrix();
+  const C = {th: 0.5, ph: 0.62, r: span*2.4};
   const aim = () => { C.ph = Math.min(1.45, Math.max(0.12, C.ph)); C.r = Math.min(span*8, Math.max(800, C.r));
     cam.position.set(C.r*Math.sin(C.ph)*Math.sin(C.th), C.r*Math.cos(C.ph), C.r*Math.sin(C.ph)*Math.cos(C.th)); cam.lookAt(0, 300, 0); };
   const size = () => { const w = ov.clientWidth, h = ov.clientHeight - 56; ren.setSize(w, h, false); cvs.style.width = w+"px"; cvs.style.height = h+"px"; cam.aspect = w/h; cam.updateProjectionMatrix(); };
@@ -1399,6 +1472,10 @@ async function addAssetAt(o, room, plan, x, y){
 async function makeRoomAssets(room, counts, at){
   const spot = at ? {p:at.p, x:at.x, y:at.y} : roomSpot(room), batch = "r_"+Date.now().toString(36), keys = [], all = [];
   for (const [c,n] of counts) for (let i=0;i<n;i++) all.push(c);
+  let lay = null; { const b = BOUNDS[room]; if (!at && b && spot && spot.p===b.p) {
+    const pm0 = MAPS.plans.find(p => p.id===b.p) || {w:2384, h:3370};
+    const taken = records.filter(r => r.roomNo===room && hasMarks(r) && r.loc.p===b.p).map(r => { const m = r.loc.m.find(q => q.t==="pin"); const [w,d] = footprint(r); return m ? [m.x, m.y, w, d] : null; }).filter(Boolean);
+    lay = layoutInRoom(b, pm0.w, pm0.h, all.map(c => { const q = icsByCode(c); return footprint({icsName: q ? q.n : ""}); }), taken); } }
   const pm = spot && MAPS.plans.find(p => p.id===spot.p), W = pm ? pm.w : 2384, H = pm ? pm.h : 3370;
   const cols = Math.min(4, Math.ceil(Math.sqrt(all.length))), rows = Math.ceil(all.length/cols);
   for (let i=0;i<all.length;i++) {
@@ -1413,6 +1490,7 @@ async function makeRoomAssets(room, counts, at){
     if (spot) { const gap = Math.max(18, Math.max(...all.map(c => { const q = icsByCode(c); return q ? Math.max(...footprint({icsName:q.n})) : 500; }))*PLAN_PER_MM*1.1);   // real sizes, so the items do not sit on top of each other
       const dx = ((i%cols)-(cols-1)/2)*gap/W, dy = (Math.floor(i/cols)-(rows-1)/2)*gap/H;
       cur.loc = {p:spot.p, m:[at ? {t:"pin", x:at.x, y:at.y} : {t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
+    if (lay && lay[i] && cur.loc) { const m = cur.loc.m[0]; m.x = +lay[i][0].toFixed(5); m.y = +lay[i][1].toFixed(5); if (lay[i][2]) m.r = lay[i][2]; }
     { const b = BOUNDS[room], m = cur.loc && cur.loc.m[0]; if (b && m && cur.loc.p===b.p && m.auto) { const q = clampIn(b, m.x, m.y); if (q) { m.x = +q[0].toFixed(5); m.y = +q[1].toFixed(5); } } }
     let rec = Object.assign({}, cur); rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || "";
     rec.updatedAt = new Date().toISOString();
@@ -1945,7 +2023,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1536";
+const PACK_VERSION = "2026-12-07-1607";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
