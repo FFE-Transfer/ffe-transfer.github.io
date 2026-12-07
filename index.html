@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FFE Transfer List Data Capture</title>
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="theme-color" content="#17303d">
@@ -235,7 +235,6 @@ body.mapfull{overflow:hidden}
 .csum{display:grid;gap:8px}
 .crow{display:flex;gap:10px;align-items:center;text-align:left;min-height:52px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font:inherit;color:var(--ink)}
 .crow.todo{border-color:var(--warn);background:var(--warn-soft)} .crow b{font-weight:700}
-.kbd .bar{display:none}
 .tplinfo{flex-basis:100%;width:100%;font-size:16px;font-weight:600;margin-top:6px;line-height:1.35}
 .dims{display:flex;flex-direction:column;gap:10px}
 .dimrow{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}
@@ -1446,7 +1445,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1147";
+const PACK_VERSION = "2026-12-07-1200";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1599,8 +1598,11 @@ function draftNow(){
   try { localStorage.setItem(NS+"draft", JSON.stringify(d)); } catch(e) {}
   return d;
 }
-async function saveDraft(){ const d = draftNow(); if (d) { try { await Store.setKV("draft", JSON.parse(JSON.stringify(d))); } catch(e) {} } }
-function clearDraft(){ draftSig = ""; try { localStorage.removeItem(NS+"draft"); } catch(e) {} Store.setKV("draft", null).catch(()=>{}); }
+let draftGen = 0;
+async function saveDraft(){ const d = draftNow(); if (!d) return; const g = draftGen;
+  try { await Store.setKV("draft", JSON.parse(JSON.stringify(d))); } catch(e) {}
+  if (g!==draftGen) Store.setKV("draft", null).catch(()=>{}); }   // the asset was saved or discarded while this copy was being written: do not keep it
+function clearDraft(){ draftGen++; draftSig = ""; try { localStorage.removeItem(NS+"draft"); } catch(e) {} Store.setKV("draft", null).catch(()=>{}); }
 setInterval(saveDraft, 1000);
 document.addEventListener("input", () => saveDraft());
 document.addEventListener("click", () => setTimeout(saveDraft, 0));
@@ -1612,6 +1614,8 @@ async function restoreDraft(){
   try { q = JSON.parse(localStorage.getItem(NS+"draft")||"null"); } catch(e) {}
   if (q && q.rec && (!d || !d.rec || (q.at||0) >= (d.at||0))) d = q;   // the newer of the two copies
   if (!d || !d.rec || !d.rec.key) return false;
+  const saved = records.find(r => r.key===d.rec.key);
+  if (saved && Date.parse(saved.updatedAt||0) >= (d.at||0)) { clearDraft(); return false; }   // already saved after this copy was made
   openEdit(d.isNew ? null : d.rec);
   cur = d.rec; curIsNew = !!d.isNew; curAdded = d.added || []; aiFilled = new Set(d.ai||[]); aiWhy = d.why || {}; lkMine = new Set(d.mine||[]); dirty = true;
   setTemplate(cur.tpl || ""); step = Math.min(d.step||0, STEPS.length-1);
@@ -2560,14 +2564,7 @@ function fitSheets(){
   const vv = window.visualViewport; if (!vv) return;
   for (const sc of $("sheets").children) { sc.style.top = vv.offsetTop+"px"; sc.style.height = vv.height+"px"; sc.style.bottom = "auto"; }
 }
-// while typing, the keyboard takes the bottom of the screen: hide the Back / Next bar so the box being typed in stays in view
-let fullH = window.innerHeight;
-function kbdCheck(){ const vv = window.visualViewport; if (!vv) return; if (vv.height > fullH) fullH = vv.height;
-  const typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement||{}).tagName||"") && vv.height < fullH*0.78;
-  document.body.classList.toggle("kbd", typing); }
-document.addEventListener("focusin", () => setTimeout(kbdCheck, 350)); document.addEventListener("focusout", () => setTimeout(kbdCheck, 100));
-window.addEventListener("orientationchange", () => { fullH = 0; setTimeout(() => { fullH = window.innerHeight; kbdCheck(); }, 400); });
-if (window.visualViewport) { visualViewport.addEventListener("resize", kbdCheck); visualViewport.addEventListener("resize", fitSheets); visualViewport.addEventListener("scroll", fitSheets); }
+if (window.visualViewport) { visualViewport.addEventListener("resize", fitSheets); visualViewport.addEventListener("scroll", fitSheets); }
 function confirmSheet(title, msg, yes, danger){
   return new Promise(res => { let done = false;
     const close = openSheet(title, (body, c) => { body.append(el("p",{text:msg,style:"margin:0"}),
