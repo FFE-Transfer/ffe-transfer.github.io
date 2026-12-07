@@ -1526,7 +1526,6 @@ function renderMap(form){
     tbtn("move","Move",ico('<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>')),
     tbtn("pin","Pin",ico('<path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>')),
     tbtn("draw","Draw",ico('<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/>')),
-    tbtn("scale","Scale",ico('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>')),
     el("button",{type:"button",class:"mtool",onclick:()=>{ if (!hasMarks(cur)) return; cur.loc.m.pop(); changed("Last mark removed."); }}, ico('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), el("span",{text:"Undo"})),
     el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     full);
@@ -1602,7 +1601,7 @@ function renderMap(form){
   let hits = [];
   function symbol(e, col, alpha, x, y, R, label){
     const pin = e.loc.m.find(m => m.t==="pin"), ang = ((pin && pin.r) || 0)*Math.PI/180, sel = mv.sel===e.key;
-    const [fw, fd] = footprint(e), sc = (pin && pin.s) || 1, pw = fw*sc*ppm(mv.p)*mv.k, pd = fd*sc*ppm(mv.p)*mv.k, real = Math.max(pw, pd) >= R*2.2, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
+    const [fw, fd] = footprint(e), sc = (pin && pin.s) || 1, pw = fw*sc*ppm(mv.p)*mv.k, pd = fd*sc*ppm(mv.p)*mv.k, real = false, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
     ctx.save(); ctx.globalAlpha = alpha;
     let hx = 0, hy = 0;
     if (sel) { hx = x + Math.sin(ang)*(Re+24); hy = y - Math.cos(ang)*(Re+24);
@@ -1697,9 +1696,7 @@ function renderMap(form){
     if (g.twist && pts.size>=2) { const [a,b] = [...pts.values()]; let deg = g.r0 + (Math.atan2(b[1]-a[1], b[0]-a[0]) - g.a0)*180/Math.PI; deg = ((deg%360)+360)%360;
       const snap = Math.round(deg/45)*45; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg);
       // pinching on the item makes it bigger or smaller (snaps back to its true size near 100%)
-      let sc = g.s0*Math.hypot(b[0]-a[0], b[1]-a[1])/g.d0; sc = Math.min(4, Math.max(0.25, sc)); if (Math.abs(sc-1) < 0.06) sc = 1;
-      if (sc===1) delete g.ent.pin.s; else g.ent.pin.s = +sc.toFixed(2);
-      const [fw,fd] = footprint(entRec(g.ent)); status.textContent = "Turned to "+g.ent.pin.r+"° · "+Math.round(fw*sc)+" × "+Math.round(fd*sc)+" mm"+(sc===1 ? " (true size)" : ""); return draw(); }
+      status.textContent = "Turned to "+g.ent.pin.r+"°"; return draw(); }
     if (g.pinch && pts.size>=2) { const [a,b] = [...pts.values()], d = Math.hypot(a[0]-b[0],a[1]-b[1]), mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
       mv.k = g.k*d/g.d; const wx = (g.mx-g.tx)/g.k, wy = (g.my-g.ty)/g.k; mv.tx = mx - wx*mv.k; mv.ty = my - wy*mv.k; clampView(); return draw(); }
     const dx = e.offsetX-g.x, dy = e.offsetY-g.y; g.moved = Math.max(g.moved, Math.hypot(dx,dy));
@@ -1916,7 +1913,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1651";
+const PACK_VERSION = "2026-12-07-1804";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
