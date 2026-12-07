@@ -280,6 +280,10 @@ body.desk{display:grid;grid-template-columns:minmax(380px,30%) 1fr;height:100vh;
 .desk .mapcv{cursor:grab}
 .desk .bar .btn{flex:0 1 auto;min-width:150px} .desk .bar .wrap{justify-content:flex-end}
 .desk #view-list .bar .wrap{justify-content:stretch} .desk #view-list .bar .btn{flex:1;min-width:0}
+body.mapfull .scrim{z-index:95} body.mapfull #toast{z-index:96}
+.mselbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:14px;background:var(--surface);box-shadow:0 6px 22px rgba(0,0,0,.22);border:1.5px solid #0b8a63}
+.mselbar .grow{display:flex;flex-direction:column;min-width:0} .mselbar b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mselbar small{font-size:13px;opacity:.75}
+.mselbar .mtool{flex:0 0 auto;min-width:52px} .mselbar .mtool span:first-child{font-size:20px;line-height:1}
 .ydot{width:14px;height:14px;border-radius:50%;background:var(--warn);flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){#form.slide-r,#form.slide-l,.qcard.in-r,.qcard.in-l,.qcard.shake{animation:none}}
 select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -449,7 +453,7 @@ select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12
       <div class="reader" id="tplpick" style="margin:0 0 14px"></div>
       <h2>Take photos of the asset</h2>
       <div class="photos" id="photos"></div>
-      <div class="note" style="margin:4px 0 12px">Take as many as you like: the nameplate, the asset tag, labels, the bar code, the whole asset. The app reads every photo and works out the make, model, serial number, asset ID, label, bar code and manufacture date.</div>
+      <div class="note" style="margin:4px 0 12px">Take as many as you like: the nameplate, the asset tag, labels, the bar code, the whole asset. The app reads every photo and works out the make, model, serial number, asset ID, label, bar code and manufacture date. Photos are optional. Never photograph people: if someone is there, skip the photo or take a close-up of just the tag or plate.</div>
       <div class="row2">
         <button type="button" class="btn primary" id="btn-cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</button>
         <button type="button" class="btn" id="btn-gal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg>From gallery</button>
@@ -1196,8 +1200,15 @@ function openRoomMode(){
     drawTypes(); drawPal(); setTimeout(() => inp.focus(), 250);
   });
 }
-async function makeRoomAssets(room, counts){
-  const spot = roomSpot(room), batch = "r_"+Date.now().toString(36), keys = [], all = [];
+// add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
+async function addAssetAt(o, room, plan, x, y){
+  const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let key = null;
+  try { const counts = new Map([[o.c, 1]]); const ks = await makeRoomAssets(room, counts, {p:plan, x, y}); key = ks[0]; }
+  finally { cur = keep.cur; curIsNew = keep.curIsNew; aiFilled = keep.aiFilled; aiWhy = keep.aiWhy; lkMine = keep.lkMine; dirty = keep.dirty; step = keep.step; if (keep.tpl) setTemplate(keep.tpl); MV = keep.mv; renderList(); if (cur && !$("view-edit").hidden) renderForm(); }
+  return key;
+}
+async function makeRoomAssets(room, counts, at){
+  const spot = at ? {p:at.p, x:at.x, y:at.y} : roomSpot(room), batch = "r_"+Date.now().toString(36), keys = [], all = [];
   for (const [c,n] of counts) for (let i=0;i<n;i++) all.push(c);
   const pm = spot && MAPS.plans.find(p => p.id===spot.p), W = pm ? pm.w : 2384, H = pm ? pm.h : 3370;
   const cols = Math.min(4, Math.ceil(Math.sqrt(all.length))), rows = Math.ceil(all.length/cols);
@@ -1210,12 +1221,12 @@ async function makeRoomAssets(room, counts){
     cur.roomNo = room; runLookups();
     pickItem(F.icsName ? "icsName" : ITEM_ART.key, o); runLookups();
     if (spot) { const dx = ((i%cols)-(cols-1)/2)*18/W, dy = (Math.floor(i/cols)-(rows-1)/2)*18/H;
-      cur.loc = {p:spot.p, m:[{t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
+      cur.loc = {p:spot.p, m:[at ? {t:"pin", x:at.x, y:at.y} : {t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
     let rec = Object.assign({}, cur); rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || "";
     rec.updatedAt = new Date().toISOString();
     try { rec = await Store.put(rec); records.push(rec); keys.push(rec.key); } catch(e) {}
   }
-  cur = null; dirty = false; renderList();
+  if (!at) { cur = null; dirty = false; renderList(); }
   return keys;
 }
 function afterRoom(room, keys){
@@ -1358,6 +1369,7 @@ function renderMap(form){
     el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     full);
   const wrap = el("div",{class:"mapwrap"}, tools, cv);
+  if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
   const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p).sort().map(c => el("option",{value:c})));
   const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:roomCode(cur.roomNo)||cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
   const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans. Check the number, or zoom in and find it."); mv.shown = s;
@@ -1366,6 +1378,7 @@ function renderMap(form){
   const showPinHere = () => { const s = mv.shown; if (!s || s.p!==mv.p) { pinHere.hidden = true; return; } pinHere.hidden = false; pinHere.textContent = "Put this asset in room "+s.c;
     pinHere.onclick = async () => { await addMark({t:"pin", x:s.x, y:s.y}); pinHere.hidden = true; status.textContent = "Pinned in room "+s.c+". Tap Pin and tap the plan to place it more exactly."; }; };
   room.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); goRoom(); } });
+  if (mv.sel) setTimeout(() => { try { showSel(); } catch(x) {} }, 0);
   if (mv.arrange) { status.textContent = "These are the items you added to "+mv.arrangeRoom+". Drag each one to where it is. Zoom in with two fingers if they are close.";
     panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:()=>{ if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); }}, "Done placing: show the room list")); }
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
@@ -1388,6 +1401,7 @@ function renderMap(form){
   const toWorld = (sx, sy) => [(sx-mv.tx)/mv.k/W(), (sy-mv.ty)/mv.k/H()];
   const changed = text => { dirty = true; if (text) status.textContent = text; else status.textContent = hasMarks(cur) ? (cur.loc.m.length===1 ? "1 mark" : cur.loc.m.length+" marks")+" on "+planName(cur.loc.p)+". Tentative spot only." : "No marks yet."; renderStepper(); draw(); };
   const others2 = () => { if (!mv.others) return [];
+    for (const r of records) if (!r.loc && r.key!==cur.key) { const sp = roomSpot(r.roomNo); if (sp) r.loc = {p:sp.p, m:[{t:"pin", x:sp.x, y:sp.y, auto:1}]}; }   // placed by room number only: show it at the room
     const live = records.filter(r => r.key!==cur.key && hasMarks(r) && r.loc.p===mv.p).map(r => ({e:arcEntry(r), c:"#2b6fd6"}));
     const keys = new Set(records.map(r => r.key)), ids = new Set(records.map(r => lkNorm(r.id)).filter(Boolean));
     const arc = (MV_ARC||[]).filter(a => !keys.has(a.key) && !(a.id && ids.has(lkNorm(a.id))) && a.loc && a.loc.p===mv.p).map(a => ({e:a, c:"#7b8794", old:true}));
@@ -1409,7 +1423,8 @@ function renderMap(form){
     const all = others2();
     for (const o of all) if (o.e.loc.m.some(m => m.t==="path")) marks({m:o.e.loc.m.filter(m => m.t==="path")}, o.c, o.old ? 0.55 : 0.85, "", false, "");   // drawings kept from before
     drawGroups(all);
-    if (hasMarks(cur) && cur.loc.p===mv.p) marks(cur.loc, "#e0383e", 1, cur.id || cur.serial || "", true, cur.icsName || cur.name);
+    if (hasMarks(cur) && cur.loc.p===mv.p) { marks({m:cur.loc.m.filter(m => m.t==="path")}, "#e0383e", 1, "", true, "");
+      const c = locCentre(cur.loc); if (c && cur.loc.m.some(m => m.t==="pin")) symbol(arcEntry(cur), "#e0383e", 1, mv.tx+c[0]*W()*mv.k, mv.ty+c[1]*H()*mv.k, 19, true); }
     if (stroke && stroke.length>1) { ctx.strokeStyle = "#e0383e"; ctx.lineWidth = 3; ctx.beginPath(); stroke.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); }
     if (flash && Date.now()-flash[2] < 2500) { const sx = mv.tx+flash[0]*W()*mv.k, sy = mv.ty+flash[1]*H()*mv.k, t = (Date.now()-flash[2])/2500;
       ctx.strokeStyle = "rgba(255,170,0,"+(1-t)+")"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, 14+30*t, 0, 7); ctx.stroke(); draw(); }
@@ -1418,12 +1433,21 @@ function renderMap(form){
   // around the spot (each joined to the exact spot by a thin line). Every symbol keeps its size.
   let hits = [];
   function symbol(e, col, alpha, x, y, R, label){
-    ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = 2.2;
+    const pin = e.loc.m.find(m => m.t==="pin"), ang = ((pin && pin.r) || 0)*Math.PI/180, sel = mv.sel===e.key;
+    ctx.save(); ctx.globalAlpha = alpha;
+    let hx = 0, hy = 0;
+    if (sel) { hx = x + Math.sin(ang)*(R+24); hy = y - Math.cos(ang)*(R+24);
+      ctx.strokeStyle = "#0b8a63"; ctx.lineWidth = 2; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.arc(x, y, R+7, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(x + Math.sin(ang)*(R+7), y - Math.cos(ang)*(R+7)); ctx.lineTo(hx, hy); ctx.stroke();
+      ctx.fillStyle = "#0b8a63"; ctx.beginPath(); ctx.arc(hx, hy, 11, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(hx, hy, 5.5, -2.4, 1.9); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(hx+5.5*Math.cos(1.9)-3, hy+5.5*Math.sin(1.9)); ctx.lineTo(hx+5.5*Math.cos(1.9)+1, hy+5.5*Math.sin(1.9)+3); ctx.stroke(); }
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = 2.2;
     ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); if (e.loc.m.some(m => m.auto)) ctx.setLineDash([4,3]); ctx.stroke(); ctx.setLineDash([]);
-    const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.drawImage(im, x-z/2, y-z/2, z, z); }
+    const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.drawImage(im, -z/2, -z/2, z, z); ctx.restore(); }
     if (label) { const t = String(e.id || e.serial || String(e.icsName || e.name || "").split(",")[0]).slice(0,16); if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
       ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillRect(x-w/2-4, y+R+2, w+8, 15); ctx.fillStyle = col; ctx.fillText(t, x-w/2, y+R+13); } }
-    ctx.restore(); hits.push({x, y, r:R, e});
+    ctx.restore(); hits.push({x, y, r:R, e}); if (sel) hits.push({x:hx, y:hy, r:14, rot:e});
   }
   function drawGroups(list){
     hits = []; const R = 15, groups = [];
@@ -1465,48 +1489,88 @@ function renderMap(form){
       const t = String(label).slice(0,24), w = ctx.measureText(t).width; ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.fillRect(sx+off, sy-8, w+8, 17); ctx.fillStyle = col; ctx.fillText(t, sx+off+4, sy+5); }
     ctx.restore(); }
 
-  // gestures: one finger moves (or pins, or draws), two fingers pinch to zoom
+  // what a symbol belongs to: this asset, another asset in the list, or a mark kept from an earlier batch
+  const entOf = key => { if (cur && key===cur.key) return {kind:"cur", key, pin:(cur.loc && cur.loc.m.find(m => m.t==="pin"))};
+    const r = records.find(x => x.key===key); if (r) return {kind:"rec", key, r, pin:(r.loc && r.loc.m.find(m => m.t==="pin"))};
+    const a = (MV_ARC||[]).find(x => x.key===key); return a ? {kind:"arc", key, a, pin:(a.loc && a.loc.m.find(m => m.t==="pin"))} : null; };
+  const saveEnt = t => { if (t.kind==="cur") return changed();
+    if (t.kind==="rec") { t.r.updatedAt = new Date().toISOString(); Store.put(t.r).catch(() => toast("Could not save that. Try again.")); }
+    else { t.a.at = new Date().toISOString(); Store.setKV("marksArc", MV_ARC).catch(() => {}); } };
+  const selBar = el("div",{class:"mselbar",hidden:true}); wrap.append(selBar);
+  function showSel(){ const t = mv.sel && entOf(mv.sel); if (!t || !t.pin) { mv.sel = null; selBar.hidden = true; return; }
+    const x = t.kind==="cur" ? arcEntry(cur) : t.kind==="rec" ? arcEntry(t.r) : t.a, art = el("span",{class:"rart"}); art.innerHTML = artFor(x.icsName || x.name);
+    const turn = el("button",{type:"button",class:"mtool",onclick:()=>{ t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn"}));
+    const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ if (t.kind==="cur") { cur.loc = {p:mv.p, m:[], off:true}; changed("Taken off the plan."); } else { await offPlan(t.key); } mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Remove"}));
+    const open = t.kind==="rec" ? el("button",{type:"button",class:"mtool",onclick:()=>{ openFromList(t.r); }}, el("span",{text:"›"}), el("span",{text:"Open"})) : null;
+    selBar.replaceChildren(...[art, el("div",{class:"grow"}, el("b",{text:String(x.icsName || x.name || "Asset").split(",")[0]}), el("small",{text:[x.id, x.room ? "room "+x.room : "", t.kind==="arc" ? "earlier batch" : ""].filter(Boolean).join(" · ")})), turn, rem, open,
+      el("button",{type:"button",class:"mtool",onclick:()=>{ mv.sel = null; showSel(); draw(); },"aria-label":"Done"}, el("span",{text:"✓"}), el("span",{text:"Done"}))].filter(Boolean));
+    selBar.hidden = false; }
+  // gestures: one finger moves the plan, drags a symbol or its turn handle, or draws; two fingers pinch to zoom
   const pts = new Map(); let g = null, stroke = null, lastTap = 0;
-  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.offsetX, e.offsetY]);
-    if (pts.size===1) { g = {x:e.offsetX, y:e.offsetY, tx:mv.tx, ty:mv.ty, t:Date.now(), moved:0};
-      const pin = hasMarks(cur) && cur.loc.p===mv.p && cur.loc.m.find(m => m.t==="pin");   // the red target can be dragged with any tool
-      if (pin && Math.hypot(mv.tx+pin.x*W()*mv.k-e.offsetX, mv.ty+pin.y*H()*mv.k-e.offsetY) < 30) { g.drag = pin; stroke = null; }
-      else if (mv.arrange && (() => { const h = tapHit(e.offsetX, e.offsetY); if (h && h.e && mv.arrange.has(h.e.key)) { const r = records.find(x => x.key===h.e.key); const p2 = r && r.loc && r.loc.m.find(m => m.t==="pin"); if (p2) { g.drag = p2; g.dragRec = r; return true; } } return false; })()) { stroke = null; }
-      else stroke = mv.tool==="draw" ? [toWorld(e.offsetX, e.offsetY)] : null; }
-    else if (pts.size===2) { stroke = null; const [a,b] = [...pts.values()]; g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx:(a[0]+b[0])/2, my:(a[1]+b[1])/2, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
+  cv.addEventListener("pointerdown", e => { try { cv.setPointerCapture(e.pointerId); } catch(x) {} pts.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (pts.size===1) { g = {x:e.offsetX, y:e.offsetY, tx:mv.tx, ty:mv.ty, t:Date.now(), moved:0}; stroke = null;
+      const h = mv.tool!=="draw" ? tapHit(e.offsetX, e.offsetY) : null;
+      if (h && h.rot) { const t = entOf(h.rot.key); if (t && t.pin) { g.rot = t; g.cx = h.x; g.cy = h.y; } }
+      if (!g.rot && h && h.e) { const t = entOf(h.e.key); if (t && t.pin) { g.drag = t.pin; g.ent = t; g.hit = h; } }
+      if (!g.rot && !g.drag && mv.tool==="draw") stroke = [toWorld(e.offsetX, e.offsetY)]; }
+    else if (pts.size===2) { stroke = null; const [a,b] = [...pts.values()], mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
+      const t = mv.sel && entOf(mv.sel), sx = t && t.pin ? mv.tx+t.pin.x*W()*mv.k : 0, sy = t && t.pin ? mv.ty+t.pin.y*H()*mv.k : 0;
+      if (t && t.pin && (Math.hypot(sx-mx, sy-my) < 110 || Math.hypot(sx-a[0], sy-a[1]) < 60 || Math.hypot(sx-b[0], sy-b[1]) < 60))   // two fingers on the selected item: twist to turn it
+        g = {twist:true, ent:t, a0:Math.atan2(b[1]-a[1], b[0]-a[0]), r0:t.pin.r||0, moved:99};
+      else g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx, my, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
     draw(); });
   cv.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (g.twist && pts.size>=2) { const [a,b] = [...pts.values()]; let deg = g.r0 + (Math.atan2(b[1]-a[1], b[0]-a[0]) - g.a0)*180/Math.PI; deg = ((deg%360)+360)%360;
+      const snap = Math.round(deg/45)*45; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); status.textContent = "Turned to "+g.ent.pin.r+"°"; return draw(); }
     if (g.pinch && pts.size>=2) { const [a,b] = [...pts.values()], d = Math.hypot(a[0]-b[0],a[1]-b[1]), mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
       mv.k = g.k*d/g.d; const wx = (g.mx-g.tx)/g.k, wy = (g.my-g.ty)/g.k; mv.tx = mx - wx*mv.k; mv.ty = my - wy*mv.k; clampView(); return draw(); }
     const dx = e.offsetX-g.x, dy = e.offsetY-g.y; g.moved = Math.max(g.moved, Math.hypot(dx,dy));
-    if (g.drag) { const [x,y] = toWorld(e.offsetX, e.offsetY); g.drag.x = +Math.min(1,Math.max(0,x)).toFixed(5); g.drag.y = +Math.min(1,Math.max(0,y)).toFixed(5); return draw(); }
+    if (g.rot) { const sx = mv.tx+g.rot.pin.x*W()*mv.k, sy = mv.ty+g.rot.pin.y*H()*mv.k; let deg = Math.atan2(e.offsetX-sx, -(e.offsetY-sy))*180/Math.PI; deg = (deg+360)%360;
+      const snap = Math.round(deg/45)*45; g.rot.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); status.textContent = "Turned to "+g.rot.pin.r+"°"; return draw(); }
+    if (g.drag && g.moved>4) { const [x,y] = toWorld(e.offsetX, e.offsetY); g.drag.x = +Math.min(1,Math.max(0,x)).toFixed(5); g.drag.y = +Math.min(1,Math.max(0,y)).toFixed(5); mv.sel = g.ent.key; return draw(); }
+    if (g.drag) return;
     if (stroke) { const p = toWorld(e.offsetX, e.offsetY), q = stroke[stroke.length-1]; if (Math.hypot((p[0]-q[0])*W()*mv.k, (p[1]-q[1])*H()*mv.k) > 3) stroke.push(p); return draw(); }
     if (mv.tool!=="pin" || g.moved>10) { mv.tx = g.tx+dx; mv.ty = g.ty+dy; clampView(); draw(); } });
-  const up = async e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size) { if (g && g.pinch) g = null; return; }
-    const G = g; g = null; if (!G || G.pinch) { stroke = null; return draw(); }
+  const up = async e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId);
+    if (pts.size) { if (g && g.twist) { saveEnt(g.ent); showSel(); } if (g && (g.pinch || g.twist)) g = null; return; }
+    const G = g; g = null; if (!G || G.pinch || G.twist) { stroke = null; if (G && G.twist) { saveEnt(G.ent); showSel(); } return draw(); }
     const tap = G.moved<10 && Date.now()-G.t<600;
-    if (G.drag && G.dragRec) { if (G.moved>=4) { delete G.drag.auto; G.dragRec.updatedAt = new Date().toISOString(); Store.put(G.dragRec).catch(() => toast("Could not save that move. Try again."));
-        status.textContent = (G.dragRec.icsName||"Item").split(",")[0]+" placed. Drag the next one."; try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} } return draw(); }
-    if (G.drag) { if (G.moved>=4) { delete G.drag.auto; changed("Moved. Drag it again to adjust."); try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} } return draw(); }
-    if (stroke) { const s = stroke; stroke = null; if (s.length>2) { const t = tidyShape(s.map(([x,y]) => [x*W(), y*H()]));
+    if (G.rot) { saveEnt(G.rot); showSel(); return draw(); }
+    if (G.drag) { if (G.moved>4) { delete G.drag.auto; if (G.ent.kind==="cur") changed("Moved. Drag it again, or turn it with the green handle."); else saveEnt(G.ent);
+        try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} }
+      else if (G.hit && G.hit.fan) { mv.fan = new Set(G.hit.fan); status.textContent = G.hit.fan.length+" assets at this spot. Tap one to select it, or tap the middle to close."; }
+      mv.sel = G.ent.key; showSel(); return draw(); }
+    if (stroke) { const s2 = stroke; stroke = null; if (s2.length>2) { const t = tidyShape(s2.map(([x,y]) => [x*W(), y*H()]));
         let x0 = 1/0, y0 = 1/0, x1 = -1/0, y1 = -1/0; for (const [x,y] of t.pts) { x0 = Math.min(x0,x); y0 = Math.min(y0,y); x1 = Math.max(x1,x); y1 = Math.max(y1,y); }
-        await addMark({t:"pin", x:+((x0+x1)/2/W()).toFixed(5), y:+((y0+y1)/2/H()).toFixed(5)});
-        status.textContent = "The "+itemWord()+" is placed in the middle of what you drew. Drag it to adjust."; } return draw(); }
-    if (mv.tool==="pin" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return; await addMark({t:"pin", x:+x.toFixed(5), y:+y.toFixed(5)}); return; }
-    if (tap && mv.tool!=="draw") { const h = tapHit(e.offsetX, e.offsetY);
-      if (h && h.fan) { mv.fan = new Set(h.fan); status.textContent = h.fan.length+" assets at this spot. Tap one to see it, or tap the middle to close."; return draw(); }
-      if (h && h.close) { mv.fan = null; return draw(); }
-      if (h && h.e && mv.tool==="move") { const x = h.e, live = records.some(r => r.key===x.key);
-        openSheet(String(x.icsName || x.name || "Asset").split(",")[0], (body, close) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(x.icsName || x.name);
-          body.append(el("div",{style:"display:flex;gap:12px;align-items:center"}, art, el("div",{style:"font-size:17px;line-height:1.4"},
-            el("b",{text:x.icsName || x.name || "Asset"}), el("div",{text:[x.id ? "Asset ID "+x.id : "", x.ics, x.room ? "Room "+x.room : ""].filter(Boolean).join(" · ")}),
-            el("div",{class:"note",text: live ? "In your list on this phone." : "From an earlier batch (no longer in your list)."}))),
-            el("button",{type:"button",class:"btn danger block",onclick:async()=>{ close(); await offPlan(x.key); mv.fan = null; status.textContent = "Removed from the plan."; draw(); }}, "Remove from the plan"),
-            live ? el("div",{class:"note",text:"The asset stays in your list; only its spot is taken off the plans."}) : "",
-            el("button",{type:"button",class:"btn block",text:"Close",onclick:close})); });
-        return; }
-      if (!h && mv.fan && mv.tool==="move") { mv.fan = null; draw(); } }
-    if (mv.tool==="move" && tap) { if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
+        await whatIsHere(+((x0+x1)/2/W()).toFixed(5), +((y0+y1)/2/H()).toFixed(5)); } return draw(); }
+    const h = tap ? tapHit(e.offsetX, e.offsetY) : null;
+    if (h && h.fan) { mv.fan = new Set(h.fan); status.textContent = h.fan.length+" assets at this spot. Tap one to select it, or tap the middle to close."; return draw(); }
+    if (h && h.close) { mv.fan = null; return draw(); }
+    if (tap && mv.sel) { mv.sel = null; showSel(); draw(); if (mv.tool!=="pin") return; }
+    if (mv.tool==="pin" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return; await addMark({t:"pin", x:+x.toFixed(5), y:+y.toFixed(5)}); mv.sel = cur.key; showSel(); return; }
+    if (mv.tool==="move" && tap) { if (mv.fan) { mv.fan = null; draw(); }
+      if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
+  // After drawing round something: say what it is. This asset's item comes first, then what that kind of room usually has.
+  async function whatIsHere(x, y){
+    let near = null, best = 1/0; for (const [c, r] of Object.entries(MAPS.rooms)) { if (r[0]!==mv.p) continue; const d = Math.hypot((r[1]-x)*W(), (r[2]-y)*H()); if (d<best) { best = d; near = c; } }
+    const roomHere = best < 90 ? near : "", type = roomTypeFor(roomNameOf(roomHere)), opts = [], seen = new Set();
+    const mine = cur.icsCode && icsByCode(cur.icsCode); if (mine) { opts.push(mine); seen.add(mine.c); }
+    for (const c of (type ? type.items : [])) { const o = icsByCode(c); if (o && !seen.has(o.c)) { opts.push(o); seen.add(o.c); } }
+    return new Promise(res => openSheet("What is here?", (body, close) => {
+      const pick = async o => { close();
+        if (!cur.icsCode || o.c===cur.icsCode || !hasMarks(cur)) { if (!cur.icsCode) pickItem("icsName", o); await addMark({t:"pin", x, y}); mv.sel = cur.key; showSel(); status.textContent = "Placed. Drag it, or turn it with the green handle."; }
+        else { const k = await addAssetAt(o, roomHere || cur.roomNo || "", mv.p, x, y); mv.sel = k; showSel(); status.textContent = String(o.n).split(",")[0]+" added to your list here. Fill in its details from the list later."; }
+        draw(); res(); };
+      body.append(el("div",{class:"note",text: roomHere ? "Room "+roomHere+(roomNameOf(roomHere) ? " · "+roomNameOf(roomHere) : "")+(type ? " ("+type.t.toLowerCase()+")" : "") : "Pick what you marked."}));
+      const pal = el("div",{class:"rpal"});
+      opts.forEach((o,i) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
+        pal.append(el("button",{type:"button",class:"radd",onclick:()=>pick(o)}, art, el("span",{class:"rname",text:o.n}), el("span",{class:"rplus",text: i===0 && mine ? "this asset" : "+"}))); });
+      const q = el("input",{type:"search",placeholder:"Search other dRofus items",autocomplete:"off",style:"font-size:18px"}), res2 = el("div",{class:"results"});
+      q.addEventListener("input", () => { res2.replaceChildren(); const t = q.value.trim().toLowerCase(); if (t.length<2) return; const words = t.split(/\s+/);
+        (PACK.lists.ics||[]).filter(o => words.every(w => o.n.toLowerCase().includes(w))).slice(0,12).forEach(o => res2.append(el("button",{type:"button",onclick:()=>pick(o)}, o.n))); });
+      body.append(pal, q, res2, el("button",{type:"button",class:"btn block",text:"Cancel",onclick:()=>{ close(); res(); }}));
+    }, () => res()));
+  }
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", e => { pts.delete(e.pointerId); g = null; stroke = null; draw(); });
   cv.addEventListener("wheel", e => { e.preventDefault(); const k = mv.k*Math.exp(-e.deltaY*0.0015), wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*mv.k; mv.ty = e.offsetY-wy*mv.k; clampView(); draw(); }, {passive:false});
   async function addMark(m){
@@ -1580,7 +1644,10 @@ async function planPdfs(){
       const sp2 = sym.addPage([x1-x0, y1-y0]), X = v => v-x0, Y = v => v-y0;
       if (pl.ax!=null) { sp2.drawLine({start:{x:X(pl.ax), y:Y(pl.ay)}, end:{x:X(px), y:Y(py)}, thickness:0.6, color:col, opacity:0.85}); sp2.drawCircle({x:X(pl.ax), y:Y(pl.ay), size:1.4, color:col}); }
       sp2.drawCircle({x:X(px), y:Y(py), size:8.5, color:rgb(1,1,1), borderColor:col, borderWidth:1.1, opacity:0.95});
-      for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, {x:X(px)-6, y:Y(py)+6, scale:12/48, borderColor:col, borderWidth:2});
+      const rDeg = ((e.loc.m.find(m => m.t==="pin")||{}).r)||0, th = -rDeg*Math.PI/180;   // turned on the map: turn the drawing the same way
+      if (rDeg) sp2.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th), X(px), Y(py)));
+      for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-6, y:6, scale:12/48, borderColor:col, borderWidth:2} : {x:X(px)-6, y:Y(py)+6, scale:12/48, borderColor:col, borderWidth:2});
+      if (rDeg) sp2.pushOperators(PDFLib.popGraphicsState());
       sp2.drawRectangle({x:X(lx), y:Y(py)-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
       sp2.drawText(l1, {x:X(lx)+1.5, y:Y(py)+1, size:5.5, font:sBold, color:col}); sp2.drawText(l2, {x:X(lx)+1.5, y:Y(py)-5, size:4, font:sFont, color:rgb(0.12,0.12,0.12)});
       // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
@@ -1662,7 +1729,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1259";
+const PACK_VERSION = "2026-12-07-1315";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1960,7 +2027,7 @@ function openEdit(rec){
     cur.name = buildName(cur);
   }
   step = curIsNew ? 0 : 1;
-  if (rec && rec._room) { if (!(rec.photos||[]).length) step = 0; if (!rec.condition) carryFromLast(); }   // made room by room: start with the photo, answers from the last one of its kind
+  if (rec && rec._room) { if (!rec.condition) carryFromLast(); }   // made room by room: open at Details (a photo is optional; there may be people in the room)   // made room by room: start with the photo, answers from the last one of its kind
   $("rawtext").hidden = true; renderReader();
   const carried = curIsNew ? STICKY.filter(k=>cur[k] && F[k]).map(k=>F[k].label.toLowerCase()) : [];
   $("edit-sub").textContent = carried.length ? "Same "+carried.slice(0,2).join(" and ")+" as the last asset" : (curIsNew ? "Start with a photo of the plate" : "Asset "+String(records.findIndex(r=>r.key===cur.key)+1).padStart(3,"0"));
@@ -2132,7 +2199,7 @@ async function updateSugg(){
 function renderForm(){
   const form = $("form"), st = STEPS[step];
   const open = new Set([...form.querySelectorAll("details[open]")].map(d=>d.dataset.t));
-  form.replaceChildren(); renderStepper(); if (TEXT.tplInfo) renderTplPick();
+  form.replaceChildren(); renderStepper(); if (!(STEPS[step] && STEPS[step].map)) document.body.classList.remove("mapfull"); if (TEXT.tplInfo) renderTplPick();
   $("edit-title").textContent = cur.name || (curIsNew ? "New asset" : "Edit asset");
   $("edit-sub").textContent = TPL.title+(curIsNew ? " · new asset" : " · asset "+String(records.findIndex(r=>r.key===cur.key)+1).padStart(3,"0"));
   $("step-photo").hidden = st.id!=="photo";
@@ -2202,13 +2269,7 @@ let reader = "device"; try { reader = localStorage.getItem(NS+"reader") || "devi
 const onlineOk = () => false;
 function renderReader(){
   const box = $("reader"); if (!box) return;
-  box.hidden = !ONLINE_OCR; if (!ONLINE_OCR) return;
-  box.replaceChildren(el("span",{class:"lab",text:"Read the plate"}));
-  const mk = (id, text) => el("button",{type:"button",class:"optb","aria-pressed":(id==="device" ? !(reader==="online" && onlineOk()) : (reader==="online" && onlineOk()))?"true":"false",text,onclick:()=>{
-    if (id==="online" && !onlineOk()) return openHelp();
-    reader = id; try { localStorage.setItem(NS+"reader", id); } catch(e) {} renderReader(); if (cur && cur.photos.length) readNameplate(); }});
-  box.append(mk("device","On this phone"));
-  box.append(mk("online","Online OCR"));
+  box.hidden = true;   // only the on-phone reader exists
 }
 function setAi(s){
   const box = $("aistatus"); box.replaceChildren();
@@ -2219,7 +2280,6 @@ function setAi(s){
   if (s.stop) box.append(el("button",{type:"button",text:"Stop",onclick:()=>aiCtl&&aiCtl.abort()}));
   if (s.stopDevice) box.append(el("button",{type:"button",text:"Stop",onclick:()=>{ stopRead = true; setAi({busy:true,msg:"Stopping… keeping what was found so far."}); }}));
   if (s.retry) box.append(el("button",{type:"button",text:"Read again",onclick:readNameplate}));
-  if (s.online && onlineOk()) box.append(el("button",{type:"button",text:"Try Online OCR",onclick:readOnline}));
 }
 function readNameplate(){ if (!cur || !cur.photos.length) return; return (reader==="online" && onlineOk()) ? readOnline() : readDevice(); }
 
@@ -2606,7 +2666,7 @@ async function readDevice(){
   } catch(e) {
     if (gen===readGen) readBusy = null;
     ocrProgress = null;
-    if (!gone()) setAi({bad:true, retry:true, online:true, msg:"The on-phone reader could not start in this view."+(onlineOk()?" Try Online OCR, or type the details.":" Type the details below.")});
+    if (!gone()) setAi({bad:true, retry:true, online:true, msg:"The on-phone reader could not start in this view."});
   }
 }
 
@@ -2839,7 +2899,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "7 Dec 2026, build 19";
+const APP_VERSION = "7 Dec 2026, build 20";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
@@ -2948,19 +3008,10 @@ function backupCard(){
 function openHelp(){
   openSheet("Setup", async body => {
     const p = await getPack();
-    const key = el("input",{type:"password",id:"ocr-key",placeholder:"Paste your Online OCR key",autocomplete:"off",autocapitalize:"off",spellcheck:"false",style:"width:100%;min-height:48px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)"}); key.value = onlineKey();
     body.append(
       installCard(), backupCard(), await bioCard(),
-      ...(!ONLINE_OCR ? [] : [el("div",{class:"opt"}, el("h3",{text:"Online OCR (optional)"}),
-        el("p",{text: onlineKey() ? "Your key is saved on this phone ("+(keyService(onlineKey())==="claude"?"Claude":"Google")+"). Online OCR reads worn or stamped plates better and also suggests the asset type. It sends the photos to that service, so it needs signal." : "The on-phone reader needs nothing and keeps photos on the phone. Online OCR reads worn or stamped plates better and also suggests the asset type. It sends the photos to an online service using your own key."}),
-        el("details",{}, el("summary",{text:"How to get a key"}), el("ol",{class:"steps",style:"margin-top:8px"},
-          el("li",{text:"Free: sign in at aistudio.google.com with a Google account, choose Get API key, then Create API key, and copy it."}),
-          el("li",{text:"Or Claude (paid, a few cents per asset): sign in at console.anthropic.com, add credit under Billing, then API keys, Create key, and copy it."}),
-          el("li",{text:"Paste it below and tap Save key. It stays on this phone only. The app works out which service the key belongs to."}))),
-        key,
-        el("button",{type:"button",class:"btn block",text:"Save key",onclick:()=>{ try { localStorage.setItem(NS+"ocrkey", key.value.trim()); localStorage.removeItem(NS+"ocrmodel"); if (key.value.trim()) { localStorage.setItem(NS+"reader","online"); reader = "online"; } } catch(e) {} if (!key.value.trim() && reader==="online") reader = "device"; renderReader(); toast(key.value.trim() ? "Online OCR key saved on this phone." : "Online OCR key removed."); }}))]),
       el("div",{class:"opt"}, el("h3",{text:"Where your work is kept"}),
-        el("p",{text:"Assets and photos are stored on this phone only, inside this app. "+(ONLINE_OCR ? "Nothing leaves the phone unless you use Online OCR or copy an export off it." : "Photos are read on this phone. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
+        el("p",{text:"Assets and photos are stored on this phone only, inside this app. "+("Photos are read on this phone. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
       el("div",{class:"opt"}, el("h3",{text:"Getting the data into "+TEXT.target}),
         el("ol",{class:"steps"},
           el("li",{text:"Tap Export and save the file on this phone. It is a working copy, not the final upload file."}),
