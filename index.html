@@ -243,7 +243,7 @@ body.mapfull{overflow:hidden}
 .dimrow input:focus{border-color:var(--accent);outline:none}
 .dimrow .du{flex:0 0 auto;font-weight:500;opacity:.75}
 .dimout{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);font-size:15px}
-.dimout b{font-size:18px} .dimout.empty b{font-weight:500;opacity:.7}
+.dimsugg{margin-top:2px} .sizeb{display:flex!important;align-items:center;gap:10px;text-align:left} .sizeart{flex:0 0 44px;width:44px;height:44px;display:flex} .sizeart svg{width:44px;height:44px} .dimout b{font-size:18px} .dimout.empty b{font-weight:500;opacity:.7}
 .samebtn{margin:0 0 8px;min-height:52px;font-size:17px;white-space:normal;text-align:left}
 .ydot{width:14px;height:14px;border-radius:50%;background:var(--warn);flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){#form.slide-r,#form.slide-l,.qcard.in-r,.qcard.in-l,.qcard.shake{animation:none}}
@@ -473,6 +473,19 @@ let STEP_LAYOUT = [
 let LOCAL_TAG = ["position","parent","warrStart","warrEnd"];   // fields marked as local additions (not checked by the target system)
 let PICKERS = {};
 let TPL_RULES = [], DIMS = [];
+// dRofus items whose names carry a size, e.g. "DESK: adj height, 1500W x 750D x 750H nom." or "PEDESTAL: mobile, cupboard unit, 660H"
+let ICS_SIZES = null;
+function sizeMatches(val, current){
+  if (!ICS_SIZES) ICS_SIZES = (PACK.lists.ics||[]).map(o => { const n = String(o.n||""), g = re => { const m = n.match(re); return m ? +m[1] : 0; };
+    return {o, w:g(/(\d{2,4})(?:\/\d{2,4})?\s*W\b/i), d:g(/(\d{2,4})\s*D\b/i), h:g(/(\d{2,4})\s*H\b/i), kind:n.split(":")[0].trim().toUpperCase()}; }).filter(x => x.w || x.d || x.h);
+  const v = {w:+val.w||0, d:+val.d||0, h:+val.h||0}; if ([v.w,v.d,v.h].filter(Boolean).length<1) return [];
+  const kind = String(current||"").split(":")[0].trim().toUpperCase(), out = [];
+  for (const x of ICS_SIZES) { let n = 0, sum = 0, need = 0;
+    for (const a of ["w","d","h"]) if (x[a]) { need++; if (v[a]) { n++; sum += Math.abs(v[a]-x[a])/x[a]; } }
+    if (!n || n < Math.min(2, need)) continue; const sc = sum/n; if (sc > 0.12) continue;
+    out.push({o:x.o, sc: sc - (kind && x.kind===kind ? 0.2 : 0) - n*0.01}); }
+  return out.sort((a,b) => a.sc-b.sc).slice(0,4);
+}
 let ONLINE_OCR = true, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = null, COPY = {}, MAXBTN = 99, OCR_SNAP = [], OCR_DICT = null, INSTALL_POPUP = false, OPT_LABELS = {}, RECOMMENDED = [];   // ITEM_ART: {key, codeKey, groupKey, bgKey} shows a drawing of the chosen item   // list name -> {title, strip, ph, hint, free}: overrides how a list's search sheet is worded
 let TEXT = {
   appName:"FFE Transfer List Data Capture", subtitle:"Transfer List Data Capture \u00b7 PMBH", target:"AFM", recordCol:"CSTDCRECORDIDTX",
@@ -1339,7 +1352,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1112";
+const PACK_VERSION = "2026-12-07-1115";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1487,8 +1500,8 @@ let aiCtl = null, dirty = false;
 let draftSig = "";
 function draftNow(){
   if (!cur || !dirty) return null;
-  const d = {rec:cur, isNew:curIsNew, added:curAdded, step, ai:[...aiFilled], why:aiWhy, mine:[...lkMine], at:Date.now()};
-  const sig = JSON.stringify(d.rec)+step; if (sig===draftSig) return null; draftSig = sig;
+  const d = {rec:cur, isNew:curIsNew, added:curAdded, step, ai:[...aiFilled], why:aiWhy, mine:[...lkMine], reading:readBusy===cur.key, at:Date.now()};
+  const sig = JSON.stringify(d.rec)+step+(d.reading?"r":""); if (sig===draftSig) return null; draftSig = sig;
   try { localStorage.setItem(NS+"draft", JSON.stringify(d)); } catch(e) {}
   return d;
 }
@@ -1510,6 +1523,7 @@ async function restoreDraft(){
   setTemplate(cur.tpl || ""); step = Math.min(d.step||0, STEPS.length-1);
   renderTplPick(); renderPhotos(); renderForm(); show("edit");
   toast("Your unsaved asset was kept. Carry on where you left off.");
+  if (d.reading && cur.photos.length) setTimeout(() => { if (cur && cur.key===d.rec.key) { setAi({busy:true, msg:"Carrying on reading the photos…"}); readNameplate(); } }, 800);
   return true;
 }
 
@@ -1701,10 +1715,15 @@ function fieldNode(k){
     const val = {w: plain ? plain[1] : part(/(\d+(?:\.\d+)?)\s*W\b/i), d: plain ? plain[2] : part(/(\d+(?:\.\d+)?)\s*D\b/i), h: plain ? plain[3] : part(/(\d+(?:\.\d+)?)\s*H\b/i)};
     const out = el("div",{class:"dimout",role:"status"});
     const show = () => { out.replaceChildren(el("span",{text:"Item dimensions (made for you)"}), el("b",{text:cur[k] || "Type the sizes above"})); out.classList.toggle("empty", !cur[k]); };
-    const write = () => { const t = [["w","W"],["d","D"],["h","H"]].filter(([a]) => val[a]).map(([a,b]) => val[a]+" "+b).join(" x "); set(t ? t+" mm" : ""); show(); };
+    const near = el("div",{class:"sugg dimsugg"});
+    const suggest = () => { near.replaceChildren(); if (k!=="dims" || !F.icsName) return; const hits = sizeMatches(val, cur.icsName); if (!hits.length) return;
+      near.append(el("div",{class:"cap",text:"dRofus items close to this size. Pick one only if it matches the photo:"}));
+      for (const h of hits) { const b = el("button",{type:"button",class:"sizeb","aria-pressed":cur.icsName===h.o.n?"true":"false",onclick:()=>{ pickItem("icsName", h.o); toast("dRofus item set to "+h.o.n); }});
+        const art = el("span",{class:"sizeart"}); art.innerHTML = artFor(h.o.n); b.append(art, el("span",{text:h.o.n})); near.append(b); } };
+    const write = () => { const t = [["w","W"],["d","D"],["h","H"]].filter(([a]) => val[a]).map(([a,b]) => val[a]+" "+b).join(" x "); set(t ? t+" mm" : ""); show(); suggest(); };
     const row = (a, label) => { const i = el("input",{id:a==="w"?id:id+"-"+a,type:"text",inputmode:"numeric",pattern:"[0-9]*",autocomplete:"off",value:val[a],"aria-label":label+" in millimetres",oninput:e=>{ val[a] = e.target.value.replace(/[^\d.]/g,""); if (e.target.value!==val[a]) e.target.value = val[a]; write(); }});
       return el("label",{class:"dimrow"}, el("span",{class:"dl",text:label}), i, el("span",{class:"du",text:"mm"})); };
-    ctl = el("div",{class:"dims"}, row("w","Width"), row("d","Depth"), row("h","Height"), out); show();
+    ctl = el("div",{class:"dims"}, row("w","Width"), row("d","Depth"), row("h","Height"), out, near); show(); suggest();
   } else if (f.type==="textarea") {
     ctl = el("textarea",{id,maxlength:f.max,oninput:e=>set(e.target.value)}); ctl.value = cur[k]||"";
   } else if (f.type==="pick") {
@@ -1989,7 +2008,18 @@ function openScanner(k){
 }
 
 /* --- reader 1: on this phone (Tesseract OCR; the photo never leaves the device) --- */
-let ocrP = null, ocrProgress = null;
+let ocrP = null, ocrProgress = null, readGen = 0, readBusy = null, readBeat = 0;
+// Leaving the app in the middle of a read: the phone may pause or stop the reader. Coming back, the read carries on by itself
+// (photos already read are kept); if the app was closed and reopened, the kept draft starts the read again.
+function resumeRead(why){
+  if (!cur || !cur.photos.length || readBusy!==cur.key) return;
+  readGen++; readBusy = null; const old = ocrP; ocrP = null; if (old) old.then(w => w.terminate()).catch(() => {});
+  setAi({busy:true, msg: why || "Carrying on reading the photos…"}); readNameplate();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState!=="visible" || !readBusy || !cur || readBusy!==cur.key) return;
+  const back = Date.now(); setTimeout(() => { if (readBusy && cur && readBusy===cur.key && readBeat < back && document.visibilityState==="visible") resumeRead(); }, 5000);
+});
 const loadScript = src => new Promise((res,rej)=>{ const t = document.createElement("script"); t.src = src; t.onload = res; t.onerror = rej; document.head.append(t); });
 function getOcr(){
   if (ocrP) return ocrP;
@@ -2000,7 +2030,7 @@ function getOcr(){
     try { const r = await fetch("ocr/eng-lang.bin"); if (r.ok) data = new Uint8Array(await r.arrayBuffer()); } catch(e) {}
     if (!data || data.length < 100000) { const r = await fetch("ocr/eng-lang.json"); if (!r.ok) throw new Error("language data"); const b = atob((await r.json())[0]); data = new Uint8Array(b.length); for (let i=0;i<b.length;i++) data[i] = b.charCodeAt(i); }
     const w = await timeout(Tesseract.createWorker([{code:"eng",data}], 1, {workerPath:base+"worker.min.js", corePath:base, workerBlobURL:false, cacheMethod:"none",
-      logger:m => { if (ocrProgress && m.status==="recognizing text") ocrProgress(m.progress); }, errorHandler:()=>{}}), 90000);
+      logger:m => { readBeat = Date.now(); if (ocrProgress && m.status==="recognizing text") ocrProgress(m.progress); }, errorHandler:()=>{}}), 90000);
     await w.setParameters({tessedit_pageseg_mode:"11", preserve_interword_spaces:"1"});
     return w;
   })();
@@ -2187,7 +2217,9 @@ async function readDevice(){
   if (!cur || !cur.photos.length) return;
   stopRead = false;
   if (aiCtl) aiCtl.abort();
-  const forKey = cur.key, first = !ocrP, photos = byTag(cur.photos).slice(0,8);
+  const forKey = cur.key, first = !ocrP, photos = byTag(cur.photos).slice(0,8), gen = ++readGen;
+  readBusy = forKey; readBeat = Date.now(); saveDraft();
+  const gone = () => !cur || cur.key!==forKey || gen!==readGen;   // left this asset, or a newer read took over
   setAi({busy:true,msg: first ? "Getting the on-phone reader ready. The first time takes a little longer…" : "Reading on this phone…"});
   try {
     const [w, dict] = await Promise.all([getOcr(), getDict()]);
@@ -2197,7 +2229,7 @@ async function readDevice(){
       const key = Store.pkey(p);
       if (!ocrCache.has(key) && !stopRead) {
         n++; const blob = await Store.photoBlob(p); if (!blob) continue;
-        ocrProgress = pr => { if (cur && cur.key===forKey && !stopRead) setAi({busy:true,stopDevice:true,msg:"Reading on this phone… photo "+n+" of "+todo.length+", "+Math.round(pr*100)+"%"}); };
+        ocrProgress = pr => { if (!gone() && !stopRead) setAi({busy:true,stopDevice:true,msg:"Reading on this phone… photo "+n+" of "+todo.length+", "+Math.round(pr*100)+"%"}); };
         const t0 = performance.now(), firstCanvas = await prep(blob,false,1800);
         let res = parsePlate(wordsOf((await w.recognize(firstCanvas, {}, {text:true,blocks:true})).data), dict);
         // weak read: try light-on-dark, then a smaller copy (very large lettering, as on a close-up label, reads badly at full size)
@@ -2219,7 +2251,7 @@ async function readDevice(){
         }
         try { await zoomRead(w, bestCanvas, res, blob); } catch(e) {}
         ocrCache.set(key, res);
-        if (!cur || cur.key!==forKey) return;
+        if (gone()) return;
       }
       const res = ocrCache.get(key); if (!res) continue;
       if (res.text) texts.push(res.text);
@@ -2232,17 +2264,19 @@ async function readDevice(){
     snapRead(texts.join("\n"), merged);
     try { await ocrPolish(merged, texts.join("\n")); } catch(e) {}
     if (!cur.barcode) merged.barcode = await detectBarcode(await Promise.all(photos.map(p=>Store.photoBlob(p))));
-    if (!cur || cur.key!==forKey) return;
+    if (gone()) return;
     $("rawpre").textContent = texts.join("\n\n"); $("rawtext").hidden = !texts.length;
-    const got = await applyRead(merged, forKey); if (!got) return;
+    const got = await applyRead(merged, forKey); if (gen===readGen) readBusy = null; if (!got) return;
     const un = (merged.unclear.includes("make") ? " The make is a guess." : "")+(merged.unclear.includes("model") ? " The model number was matched to the closest one already in AFM." : "");
     const miss = [!cur.id && "asset tag", !(cur.make && cur.model && cur.serial) && "nameplate"].filter(Boolean);
     const more = miss.length ? " Not found yet: "+miss.join(" and ")+". Take a closer photo of it to fill in more." : "";
     setAi({retry:true, online:true, bad:!got.length && !texts.length, msg: got.length ? "Filled in: "+got.join(", ")+"."+un+" Check each against the photos."+more
       : (texts.length ? "Nothing new was found in these photos."+more+" You can also open the text below." : "No text could be read. Retake the photo closer, square on and out of glare.")});
+    if (gen===readGen) { readBusy = null; saveDraft(); }
   } catch(e) {
+    if (gen===readGen) readBusy = null;
     ocrProgress = null;
-    if (cur && cur.key===forKey) setAi({bad:true, retry:true, online:true, msg:"The on-phone reader could not start in this view."+(onlineOk()?" Try Online OCR, or type the details.":" Type the details below.")});
+    if (!gone()) setAi({bad:true, retry:true, online:true, msg:"The on-phone reader could not start in this view."+(onlineOk()?" Try Online OCR, or type the details.":" Type the details below.")});
   }
 }
 
@@ -2637,7 +2671,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "7 Dec 2026, build 13";
+const APP_VERSION = "7 Dec 2026, build 14";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
