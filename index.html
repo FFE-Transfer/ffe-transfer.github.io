@@ -280,7 +280,11 @@ body.desk{display:grid;grid-template-columns:minmax(380px,30%) 1fr;height:100vh;
 .desk .mapcv{cursor:grab}
 .desk .bar .btn{flex:0 1 auto;min-width:150px} .desk .bar .wrap{justify-content:flex-end}
 .desk #view-list .bar .wrap{justify-content:stretch} .desk #view-list .bar .btn{flex:1;min-width:0}
-body.mapfull .scrim{z-index:95} body.mapfull #toast{z-index:96}
+body.mapfull .scrim{z-index:95}
+.v3d{position:fixed;inset:0;z-index:120;background:#eef2f5;display:flex;flex-direction:column}
+.v3dbar{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:#0f3b33;color:#fff;font-size:17px}
+.v3dcv{flex:1;touch-action:none;display:block}
+.v3dmsg{position:absolute;left:12px;right:12px;bottom:14px;background:rgba(255,255,255,.94);border-radius:12px;padding:10px 14px;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.12)} body.mapfull #toast{z-index:96}
 .mselbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:14px;background:var(--surface);box-shadow:0 6px 22px rgba(0,0,0,.22);border:1.5px solid #0b8a63}
 .mselbar .grow{display:flex;flex-direction:column;min-width:0} .mselbar b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mselbar small{font-size:13px;opacity:.75}
 .mselbar .mtool{flex:0 0 auto;min-width:52px} .mselbar .mtool span:first-child{font-size:20px;line-height:1}
@@ -1237,6 +1241,89 @@ function openRoomMode(){
     drawTypes(); drawPal(); setTimeout(() => inp.focus(), 250);
   });
 }
+
+// ---- 3D room: the room's outline as a floor, its items as simple 3D models at their real size ----
+// One finger: turn round the room (or drag the selected item). Two fingers pushed up/down: tilt. Pinch: zoom,
+// or, with an item selected, make it bigger or smaller; twist turns it. Items cannot leave the room outline.
+const HEIGHT = [[/BED|STRETCHER|COUCH/,900],[/OVERBED|TABLE/,750],[/BEDSIDE|LOCKER/,850],[/WORKSTATION|DESK/,740],[/CHAIR|STOOL|LOUNGE|RECLINER|COMMODE|WHEELCHAIR/,900],
+ [/BOOKCASE|CUPBOARD|CABINET: tall|WARDROBE|SHELVING|FRIDGE|REFRIGERATOR/,1800],[/FILING|CABINET|PEDESTAL/,1300],[/IV STAND|IV POLE|HOIST|LIFTER/,1900],
+ [/BIN.*(240|660)/,1070],[/BIN/,600],[/TROLLEY|CART|LINEN/,1000],[/WHITEBOARD/,1800],[/PUMP|MONITOR|COMPUTER|PRINTER|TELEPHONE|DISPLAY/,450]];
+const heightOf = e => { const own = String(e.dims||"").match(/(\d{3,4})\s*H\b/i); if (own) return +own[1]; const n = String(e.icsName||e.name||"").toUpperCase(), h = n.match(/(\d{3,4})H\b/); if (h) return +h[1];
+  for (const [re,v] of HEIGHT) if (re.test(n)) return v; return 800; };
+async function open3D(room, b, entOf, saveEnt, after){
+  if (typeof THREE==="undefined") { try { await loadScript("lib/three.min.js"); } catch(e) { return toast("The 3D view could not load. Open the app once with internet so it is saved on this phone."); } }
+  const T = THREE, Wp = (MAPS.plans.find(p => p.id===b.p)||{w:2384}).w, Hp = (MAPS.plans.find(p => p.id===b.p)||{h:3370}).h;
+  const mm = (x,y) => [x*Wp/PLAN_PER_MM, y*Hp/PLAN_PER_MM];      // plan 0..1 -> millimetres
+  const poly = b.pts.map(([x,y]) => mm(x,y)), cx = poly.reduce((a,q)=>a+q[0],0)/poly.length, cz = poly.reduce((a,q)=>a+q[1],0)/poly.length;
+  const keys = [...new Set([...(cur && cur.roomNo===room ? [cur.key] : []), ...records.filter(r => r.roomNo===room).map(r => r.key), ...(MV_ARC||[]).filter(a => a.roomNo===room).map(a => a.key)])];
+  const ents = keys.map(entOf).filter(t => t && t.pin && entRec(t).loc && entRec(t).loc.p===b.p);
+  const ov = el("div",{class:"v3d"}), cvs = el("canvas",{class:"v3dcv"}), msg = el("div",{class:"v3dmsg",role:"status",text:"Turn: one finger. Tilt: two fingers up or down. Zoom: pinch. Tap an item to pick it."});
+  const close = () => { cancelAnimationFrame(raf); ren.dispose(); ov.remove(); after(); };
+  ov.append(el("div",{class:"v3dbar"}, el("b",{text:room+" in 3D · "+ents.length+" item"+(ents.length===1?"":"s")}), el("button",{type:"button",class:"btn primary",text:"Done",onclick:close})), cvs, msg);
+  document.body.append(ov);
+  const ren = new T.WebGLRenderer({canvas:cvs, antialias:true}); ren.setPixelRatio(Math.min(2, devicePixelRatio)); ren.setClearColor(0xeef2f5);
+  const scene = new T.Scene(), cam = new T.PerspectiveCamera(45, 1, 50, 100000);
+  scene.add(new T.HemisphereLight(0xffffff, 0x99a3ad, 1.1)); const sun = new T.DirectionalLight(0xffffff, 1.1); sun.position.set(3000, 8000, 4000); scene.add(sun);
+  // floor = the room outline (no walls), with a dashed edge
+  const shape = new T.Shape(poly.map(([x,z]) => new T.Vector2(x-cx, -(z-cz))));
+  const floor = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshLambertMaterial({color:0xdfe8f3, side:T.DoubleSide})); floor.rotation.x = -Math.PI/2; scene.add(floor);
+  const edge = new T.LineLoop(new T.BufferGeometry().setFromPoints(poly.map(([x,z]) => new T.Vector3(x-cx, 2, z-cz))), new T.LineBasicMaterial({color:0x2b6fd6})); scene.add(edge);
+  const grid = new T.GridHelper(20000, 20, 0xc9d3dc, 0xdde4ea); grid.position.y = -2; scene.add(grid);
+  const mat = c => new T.MeshLambertMaterial({color:c}), box = (w,h,d,c,x=0,y=0,z=0) => { const m = new T.Mesh(new T.BoxGeometry(w,h,d), mat(c)); m.position.set(x,y+h/2,z); return m; };
+  const cyl = (r,h,c,x=0,y=0,z=0) => { const m = new T.Mesh(new T.CylinderGeometry(r,r,h,20), mat(c)); m.position.set(x,y+h/2,z); return m; };
+  function model(e, w, d, h){   // simple shapes by kind; the back / head end is towards -z (the band on the plan)
+    const n = String(e.icsName||e.name||"").toUpperCase(), g = new T.Group();
+    if (/\bBED\b|STRETCHER|COUCH/.test(n)) { g.add(box(w,h*0.5,d,0x8a97a6), box(w*0.94,h*0.17,d*0.94,0xffffff,0,h*0.5,0), box(w,h,60,0x5b6b7c,0,0,-d/2+30)); }
+    else if (/BASSINET|COT\b/.test(n)) { g.add(box(w*0.2,h*0.6,d*0.2,0x8a97a6), box(w,h*0.4,d,0xcfe6f7,0,h*0.6,0)); }
+    else if (/CHAIR|RECLINER|STOOL|LOUNGE|COMMODE/.test(n)) { const seat = /STOOL/.test(n) ? h*0.7 : h*0.48; g.add(box(w,seat,d*0.85,0x2f6fb0,0,0,d*0.07)); if (!/STOOL/.test(n)) g.add(box(w,h,d*0.15,0x285f97,0,0,-d/2+d*0.075)); }
+    else if (/BEDSIDE|LOCKER/.test(n)) { g.add(box(w,h,d,0xd9cfc1), box(w*0.9,30,d*0.9,0xc8a274,0,h,0)); }
+    else if (/TABLE|WORKSTATION|DESK/.test(n)) { g.add(box(w,40,d,0xc8a274,0,h-40,0)); if (/OVERBED/.test(n)) g.add(cyl(30,h-40,0x8a97a6,-w/2+60,0,0), box(w*0.2,40,d,0x8a97a6,-w/2+w*0.1,0,0));
+      else for (const [sx,sz] of [[-1,-1],[1,-1],[-1,1],[1,1]]) g.add(box(50,h-40,50,0x5b6b7c,sx*(w/2-40),0,sz*(d/2-40))); }
+    else if (/IV STAND|IV POLE/.test(n)) { g.add(cyl(14,h,0xb8c1ca), cyl(w*0.35,40,0x5b6b7c)); }
+    else if (/BIN/.test(n)) { g.add(/240|660/.test(n) ? box(w,h,d,0x3b7a3b) : cyl(Math.min(w,d)/2,h,0x6b7785)); }
+    else if (/TROLLEY|CART|LINEN/.test(n)) { for (const y of [200, h-40]) g.add(box(w,30,d,0xb8c1ca,0,y,0)); for (const [sx,sz] of [[-1,-1],[1,-1],[-1,1],[1,1]]) g.add(cyl(14,h,0x7b8794,sx*(w/2-20),0,sz*(d/2-20))); }
+    else g.add(box(w,h,d,/FRIDGE|REFRIG/.test(n) ? 0xf4f6f8 : /PUMP|MONITOR|COMPUTER|DISPLAY|DEFIB/.test(n) ? 0x39424c : 0xd9cfc1));
+    return g; }
+  const items = [];
+  for (const t of ents) { const e = entRec(t), [fw,fd] = footprint(e), h = heightOf(e), g = new T.Group(); g.userData.t = t; g.userData.base = [fw,fd,h];
+    g.add(model(e, fw, fd, h)); scene.add(g); items.push(g); place(g); }
+  function place(g){ const p = g.userData.t.pin, [x,z] = mm(p.x, p.y), s = p.s || 1; g.position.set(x-cx, 0, z-cz); g.rotation.y = -((p.r||0)*Math.PI/180); g.scale.set(s, 1, s); }
+  let sel = null; const ring = new T.Mesh(new T.RingGeometry(1, 1.08, 48), new T.MeshBasicMaterial({color:0x0b8a63, side:T.DoubleSide})); ring.rotation.x = -Math.PI/2; ring.visible = false; scene.add(ring);
+  const showSel = () => { ring.visible = !!sel; if (!sel) return; const [w,d] = sel.userData.base, s = sel.userData.t.pin.s||1, r = Math.hypot(w,d)*s/2+120; ring.scale.set(r,r,r); ring.position.set(sel.position.x, 6, sel.position.z);
+    const e = entRec(sel.userData.t); msg.textContent = String(e.icsName||e.name||"Item").split(",")[0]+" · "+Math.round(w*s)+" × "+Math.round(d*s)+" mm. Drag to move, twist to turn, pinch to resize. Tap the floor to let go."; };
+  // camera on a sphere round the room centre
+  const span = Math.max(...poly.map(([x,z]) => Math.hypot(x-cx, z-cz)));
+  const C = {th: 0.6, ph: 0.9, r: span*2.6};
+  const aim = () => { C.ph = Math.min(1.45, Math.max(0.12, C.ph)); C.r = Math.min(span*8, Math.max(800, C.r));
+    cam.position.set(C.r*Math.sin(C.ph)*Math.sin(C.th), C.r*Math.cos(C.ph), C.r*Math.sin(C.ph)*Math.cos(C.th)); cam.lookAt(0, 300, 0); };
+  const size = () => { const w = ov.clientWidth, h = ov.clientHeight - 56; ren.setSize(w, h, false); cvs.style.width = w+"px"; cvs.style.height = h+"px"; cam.aspect = w/h; cam.updateProjectionMatrix(); };
+  let raf = 0; const loop = () => { ren.render(scene, cam); raf = requestAnimationFrame(loop); };
+  size(); aim(); loop(); addEventListener("resize", size, {once:true});
+  const ray = new T.Raycaster(), ndc = (e) => { const r = cvs.getBoundingClientRect(); return new T.Vector2((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1); };
+  const pick = e => { ray.setFromCamera(ndc(e), cam); const h = ray.intersectObjects(items, true)[0]; if (!h) return null; let o = h.object; while (o && !o.userData.t) o = o.parent; return o; };
+  const onFloor = e => { ray.setFromCamera(ndc(e), cam); const p = new T.Vector3(); return ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0), 0), p) ? p : null; };
+  const pts = new Map(); let G = null;
+  cvs.addEventListener("pointerdown", e => { try { cvs.setPointerCapture(e.pointerId); } catch(x) {} pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size===1) { const hit = pick(e); G = {one:true, x:e.clientX, y:e.clientY, th:C.th, ph:C.ph, moved:0, hit, drag: hit && hit===sel}; }
+    else if (pts.size===2) { const [a,c] = [...pts.values()]; G = {two:true, d0:Math.hypot(a[0]-c[0],a[1]-c[1])||1, a0:Math.atan2(c[1]-a[1],c[0]-a[0]), my:(a[1]+c[1])/2, ph:C.ph, r:C.r,
+      s0: sel ? (sel.userData.t.pin.s||1) : 1, r0: sel ? (sel.userData.t.pin.r||0) : 0}; } });
+  cvs.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !G) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (G.two && pts.size>=2) { const [a,c] = [...pts.values()], d = Math.hypot(a[0]-c[0],a[1]-c[1]), my = (a[1]+c[1])/2;
+      if (sel) { let s = Math.min(4, Math.max(0.25, G.s0*d/G.d0)); if (Math.abs(s-1)<0.06) s = 1; const p = sel.userData.t.pin; if (s===1) delete p.s; else p.s = +s.toFixed(2);
+        let deg = G.r0 + (Math.atan2(c[1]-a[1],c[0]-a[0]) - G.a0)*180/Math.PI; deg = ((deg%360)+360)%360; const sn = Math.round(deg/45)*45; p.r = Math.abs(deg-sn)<6 ? sn%360 : Math.round(deg); place(sel); showSel(); }
+      else { C.r = G.r*G.d0/d; C.ph = G.ph - (my-G.my)*0.006; aim(); } return; }
+    if (!G.one) return; const dx = e.clientX-G.x, dy = e.clientY-G.y; G.moved = Math.max(G.moved, Math.hypot(dx,dy));
+    if (G.drag && G.moved>4) { const f = onFloor(e); if (!f) return; let x = (f.x+cx)*PLAN_PER_MM/Wp, y = (f.z+cz)*PLAN_PER_MM/Hp; const q = clampIn(b, x, y); if (q) { [x,y] = q; msg.textContent = "Kept inside "+room+"."; }
+      const p = sel.userData.t.pin; p.x = +x.toFixed(5); p.y = +y.toFixed(5); delete p.auto; place(sel); showSel(); return; }
+    if (!G.drag) { C.th = G.th - dx*0.008; C.ph = G.ph - dy*0.006; aim(); } });
+  const up = e => { pts.delete(e.pointerId); if (!G) return; if (pts.size) return;
+    if (G.one && G.moved<6) { sel = G.hit || null; showSel(); if (!sel) msg.textContent = "Turn: one finger. Tilt: two fingers up or down. Zoom: pinch. Tap an item to pick it."; }
+    if ((G.drag && G.moved>4) || (G.two && sel)) saveEnt(sel.userData.t);
+    G = null; };
+  cvs.addEventListener("pointerup", up); cvs.addEventListener("pointercancel", up);
+  cvs.addEventListener("wheel", e => { e.preventDefault(); if (sel && e.shiftKey) { const p = sel.userData.t.pin; p.r = (((p.r||0) + (e.deltaY>0?15:-15))%360+360)%360; place(sel); showSel(); saveEnt(sel.userData.t); return; }
+    if (e.ctrlKey || e.altKey) { C.ph += e.deltaY*0.002; } else C.r *= e.deltaY>0 ? 1.1 : 0.9; aim(); }, {passive:false});
+}
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
 async function addAssetAt(o, room, plan, x, y){
   const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let key = null;
@@ -1413,6 +1500,9 @@ function renderMap(form){
     tbtn("draw","Draw",ico('<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/>')),
     el("button",{type:"button",class:"mtool",onclick:()=>{ if (!hasMarks(cur)) return; cur.loc.m.pop(); changed("Last mark removed."); }}, ico('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), el("span",{text:"Undo"})),
     el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
+    el("button",{type:"button",class:"mtool",title:"3D room",onclick:()=>{ const rm = (mv.sel && roomOfKey(mv.sel)) || (cur && cur.roomNo) || ""; const b = BOUNDS[rm];
+      if (!b || b.p!==mv.p) return toast(rm ? "No room outline for "+rm+" on this plan yet." : "Pick the room first: type its room number on the Where step.");
+      open3D(rm, b, entOf, saveEnt, () => draw()); }}, ico('<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/>'), el("span",{text:"3D"})),
     full);
   const wrap = el("div",{class:"mapwrap"}, tools, cv);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
@@ -1790,7 +1880,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1518";
+const PACK_VERSION = "2026-12-07-1523";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
