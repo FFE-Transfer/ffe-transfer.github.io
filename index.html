@@ -1945,7 +1945,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1531";
+const PACK_VERSION = "2026-12-07-1536";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2185,8 +2185,9 @@ async function deletePicked(){
   const list = records.filter(r => picked.has(r.key)); if (!list.length) return;
   const nPhotos = list.reduce((a,r)=>a+(r.photos||[]).length,0), one = list.length===1;
   const name = one ? (list[0].name || [list[0].make,list[0].model].filter(Boolean).join(" ") || "This asset") : list.length+" assets";
-  if (!(await confirmSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : "")+" will be removed from this phone for good. Their spots stay on the plan (in grey). Do this only after the export is safely on your PC.", "Delete", true))) return;
-  await arcAdd(list); await goneAdd("assets", list.map(r => r.key)); const left = [];
+  const how = await deleteSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : ""), list.some(hasMarks)); if (!how) return;
+  if (how==="keep") await arcAdd(list); else await arcRemove(list.map(r => r.key));
+  await goneAdd("assets", list.map(r => r.key)); const left = [];
   for (const r of list) { try { await Store.del(r.key); for (const p of r.photos||[]) Store.delPhoto(p); } catch(e) { left.push(r.key); } }
   records = records.filter(r => !picked.has(r.key) || left.includes(r.key));
   picked.clear(); selecting = false; renderList();
@@ -2924,6 +2925,18 @@ function fitSheets(){
   for (const sc of $("sheets").children) { sc.style.top = vv.offsetTop+"px"; sc.style.height = vv.height+"px"; sc.style.bottom = "auto"; }
 }
 if (window.visualViewport) { visualViewport.addEventListener("resize", fitSheets); visualViewport.addEventListener("scroll", fitSheets); }
+// deleting: keep the spot on the plan (data already copied to the computer) or remove it too (a trial entry)
+function deleteSheet(title, what, onPlan){
+  return new Promise(res => { let done = false; const pick = (v, c) => { done = true; c(); res(v); };
+    openSheet(title, (body, c) => { body.append(el("p",{text:what+" will be removed from this phone for good.",style:"margin:0 0 10px"}),
+      ...(onPlan ? [
+        el("button",{type:"button",class:"btn block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("keep", c)}, el("b",{text:"Delete the entry only"}), el("div",{class:"note",text:"Keeps its spot and details on the plan (in grey), for example when the data is already copied to your computer."})),
+        el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text:"Delete the entry and its plan spot"}), el("div",{class:"note",style:"color:inherit",text:"Removes it from the plan too, for example a trial entry. Your other device removes the spot too when you next bring a file across."}))]
+      : [el("button",{type:"button",class:"btn danger block",style:"margin-bottom:10px",text:"Delete",onclick:()=>pick("all", c)})]),
+      el("button",{type:"button",class:"btn block",text:"Cancel",onclick:()=>pick(null, c)})); });
+    const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(null); } }); obs.observe($("sheets"),{childList:true});
+  });
+}
 function confirmSheet(title, msg, yes, danger){
   return new Promise(res => { let done = false;
     const close = openSheet(title, (body, c) => { body.append(el("p",{text:msg,style:"margin:0"}),
@@ -3016,8 +3029,9 @@ async function leaveEdit(){
   cur = null; dirty = false; clearDraft(); show("list");
 }
 async function deleteCur(){
-  if (!(await confirmSheet("Delete this asset?","The asset and its photos are removed from this phone for good. Its spot stays on the plan (in grey), so the plan PDFs keep it.","Delete",true))) return;
-  await arcAdd([cur]); await goneAdd("assets", [cur.key]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
+  const how = await deleteSheet("Delete this asset?", (cur.name || "This asset")+" and its photos", hasMarks(cur)); if (!how) return;
+  if (how==="keep") await arcAdd([cur]); else await arcRemove([cur.key]);
+  await goneAdd("assets", [cur.key]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
   (cur.photos||[]).concat(cur._removed||[]).forEach(p=>Store.delPhoto(p));
   records = records.filter(r=>r.key!==cur.key); cur = null; dirty = false; clearDraft(); renderList(); show("list"); toast("Asset deleted.");
 }
