@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>FFE Transfer List Data Capture</title>
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="theme-color" content="#17303d">
@@ -521,7 +522,7 @@ function sizeMatches(val, current){
     out.push({o:x.o, sc: sc - (kind && x.kind===kind ? 0.2 : 0) - n*0.01}); }
   return out.sort((a,b) => a.sc-b.sc).slice(0,4);
 }
-let ONLINE_OCR = true, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = null, COPY = {}, MAXBTN = 99, OCR_SNAP = [], OCR_DICT = null, INSTALL_POPUP = false, OPT_LABELS = {}, RECOMMENDED = [];   // ITEM_ART: {key, codeKey, groupKey, bgKey} shows a drawing of the chosen item   // list name -> {title, strip, ph, hint, free}: overrides how a list's search sheet is worded
+let ONLINE_OCR = false, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = null, COPY = {}, MAXBTN = 99, OCR_SNAP = [], OCR_DICT = null, INSTALL_POPUP = false, OPT_LABELS = {}, RECOMMENDED = [];   // ITEM_ART: {key, codeKey, groupKey, bgKey} shows a drawing of the chosen item   // list name -> {title, strip, ph, hint, free}: overrides how a list's search sheet is worded
 let TEXT = {
   appName:"FFE Transfer List Data Capture", subtitle:"Transfer List Data Capture \u00b7 PMBH", target:"AFM", recordCol:"CSTDCRECORDIDTX",
   emptySteps:["Tap Add asset and take photos of the asset: the nameplate, the asset tag and any labels.","Check the make, model and serial that were read, then tap the asset type and room."],
@@ -537,7 +538,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -1661,7 +1662,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1247";
+const PACK_VERSION = "2026-12-07-1259";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2198,7 +2199,7 @@ async function addFiles(fileList){
 let readTimer = 0;
 /* ---------- reading the plate ---------- */
 let reader = "device"; try { reader = localStorage.getItem(NS+"reader") || "device"; } catch(e) {}
-const onlineOk = () => ONLINE_OCR && !!onlineKey();
+const onlineOk = () => false;
 function renderReader(){
   const box = $("reader"); if (!box) return;
   box.hidden = !ONLINE_OCR; if (!ONLINE_OCR) return;
@@ -2609,178 +2610,9 @@ async function readDevice(){
   }
 }
 
-/* --- reader 2: Online OCR. Photos are sent to an online vision model; needs a connection and a key held on this phone only. --- */
-const onlineKey = () => { try { return (localStorage.getItem(NS+"ocrkey")||"").trim(); } catch(e) { return ""; } };
-const GAPI = "https://generativelanguage.googleapis.com/v1beta/";
-async function shrinkFor(blob, maxBytes, maxSide){
-  const bmp = await createImageBitmap(blob); let side = maxSide || 2400, q = .85, out = blob;
-  for (let i=0;i<7;i++) {
-    const k = Math.min(1, side/Math.max(bmp.width,bmp.height)), c = document.createElement("canvas");
-    c.width = Math.round(bmp.width*k); c.height = Math.round(bmp.height*k); c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
-    out = await new Promise(res => c.toBlob(res,"image/jpeg",q));
-    if (out && out.size<=maxBytes) return out;
-    side = Math.round(side*.85); q = Math.max(.6, q-.05);
-  }
-  return out;
-}
-const toB64 = blob => new Promise((res,rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
-// Model names change over time, so ask the service which fast vision model this key can use and remember it for the day.
-async function pickModel(signal){
-  try { const c = JSON.parse(localStorage.getItem(NS+"ocrmodel")||"null"); if (c && c.day===today() && Array.isArray(c.names) && c.names.length) return c.names; } catch(e) {}
-  let names = ["gemini-flash-latest"];
-  try {
-    const r = await fetch(GAPI+"models?pageSize=200",{headers:{"x-goog-api-key":onlineKey()},signal});
-    if (r.status===400 || r.status===401 || r.status===403) throw {code:"key"};
-    if (r.ok) {
-      const ms = ((await r.json()).models||[]).filter(m => (m.supportedGenerationMethods||[]).includes("generateContent")).map(m => String(m.name).replace(/^models\//,""));
-      const ver = n => parseFloat((/gemini-(\d+(?:\.\d+)?)/.exec(n)||[])[1]||"0");
-      const stable = ms.filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n)).sort((a,b)=>ver(b)-ver(a));
-      const anyFlash = ms.filter(n => /^gemini-[\d.]+-flash/.test(n) && !/lite|image|tts|live|audio|native|thinking/.test(n)).sort((a,b)=>ver(b)-ver(a));
-      const lite = ms.filter(n => /^gemini-\d+(\.\d+)?-flash-lite$/.test(n)).sort((a,b)=>ver(b)-ver(a));
-      const list = [...stable.slice(0,2), ...lite.slice(0,1), ...(ms.includes("gemini-flash-latest") ? ["gemini-flash-latest"] : []), ...anyFlash.slice(0,1)];
-      if (list.length) names = [...new Set(list)];
-    }
-  } catch(e) { if (e && (e.code==="key" || e.name==="AbortError")) throw e; }
-  try { localStorage.setItem(NS+"ocrmodel", JSON.stringify({day:today(), names})); } catch(e) {}
-  return names;
-}
-const promptFor = (nFull, types, tags) => `You are reading photos taken during an asset validation at an Australian public hospital (NSW Health). The assets are building and facility plant (air handling units, fan coil units, chillers, split systems, pumps, boilers, hot water units, thermostatic mixing valves, switchboards and distribution boards, generators, UPS, fire panels, extinguishers, hose reels, lifts, medical gas plant, kitchen and laundry equipment) and some medical equipment (patient scales, beds, patient lifters, sterilisers, examination tables).
-
-There are ${nFull} photos of one asset, in no particular order. Work out what each photo shows (the nameplate, an asset tag, a local label, a bar code, the whole asset or a detail) and use all of them together: the nameplate gives make, model and serial; the whole asset shows what the equipment is; the asset tag gives the asset ID; a local label gives the asset label.
-
-How these plates are laid out:
-- Model may be labelled MODEL, MOD, MODEL NO, M/N, TYPE, TYP, CAT NO, PART NO, or by the boxed symbol REF. Serial may be labelled SERIAL, SER NO, S/N, SN, S.No, MFG NO, F.No, Fabr.Nr, or by the boxed symbol SN. On medical device labels a factory icon marks the manufacturer and a factory icon with a date marks the date of manufacture. LOT is a batch, not a serial.
-- The make is the brand of the whole unit. It is often only a logo, sometimes lower case (seca), sometimes embossed in the casing rather than on the plate. It is never the importer, Australian sponsor or distributor, a certification mark (CE, RCM, UL, SAI Global, TUV, WaterMark, a standard number), or the maker of a component.
-- Pumps and fans often carry two plates: one for the motor (WEG, ABB, TECO, Siemens, CMG) and one for the pump or fan itself (Grundfos, Lowara, Wilo, Fantech). When both are visible, report the pump or fan plate and mention the motor in "details".
-- A product number printed beside the logo (seca 813, Rheem 613270) is the model.
-- Stamped or engraved metal plates are low contrast. Tell 0 from O, 1 from I, 5 from S, 8 from B, 2 from Z and 6 from G by context: serial numbers are mostly digits, and other characters on the same plate show the typeface. Never complete or correct a character you cannot see. If any character of a value is uncertain, give your best reading and name that key in "unclear".
-- Dates: accept MFG DATE, DATE OF MANUFACTURE, DOM, YEAR, BUILT, PROD, in forms like 06/2019, 2019-06 or 2019. Do not take a date from a serial number, a standard number (AS/NZS 3350:2002), an electrical test tag or a warranty sticker.
-- GS1 or UDI text under a barcode: (01) is the product code, (11) the production date as YYMMDD, (21) the serial number, (10) the lot.
-- Fire extinguishers have no model number: use "2.5kg - Powder ABE", "4.5kg - Powder ABE", "9.0kg - Powder ABE", "3.5kg - Co2", "5.0kg - Co2", "9L - Water", "9L - Foam" or "7L - Wet Chemical". For a fire door use its rating as the model, for example "FRL -/120/30".
-- A hospital asset tag is a small sticker or engraved tag. At this health district asset IDs begin with one of the hospital codes PMBH, HMN, COF, CCN, KEM, CN, CO, PM or DO, followed by numbers. Its number goes in "asset_id" (with its prefix) or "barcode", never in "serial". An electrical test-and-tag label is neither.
-- The serial number is usually labelled Serial Number, Serial No, Ser No, Ser#, SN, S/N or MFG No. Find that label on every photo and read the value printed beside or under it, character by character.
-- Serial numbers on this equipment are usually a run of digits followed by one or two letters (for example 4004218T or 1012345AB). Keep the trailing letters: they are part of the serial number.
-- Model name and model number are different things. The model number is the alphanumeric code (MUZ-AP35VG, 813, FBQ100EVE). The model name is a product or series name if one is printed (Avanti, Stellar, Classic). Words such as Manufacturer, Model, Serial, Type or Made in are labels, never values.
-- A local label fixed to the asset such as CH-1, FCU 2, DB20 or Pump 1 is the "asset_label".
-
-Reply with only one JSON object with these keys. Use "" for anything not printed or not legible.
-"make": the manufacturer, in the capitalisation the manufacturer uses
-"model_name": the product or series name if printed, otherwise ""
-"model_number": the model number exactly as printed
-"serial": exactly as printed, with its hyphens and slashes, without the label word
-"manufacture_date": YYYY-MM-DD; day 01 when only month and year are printed, 01-01 when only the year
-"asset_type": exactly one entry copied from the asset type list below that describes this equipment; "" if none fits or you cannot tell
-"asset_label": the local label, if visible
-"capacity": the one defining capacity, energy source or utility type that would help someone identify the asset, such as "5000L", "Natural Gas", "250kg", "7.1kW cooling"; "" if nothing stands out
-"barcode": the asset barcode number, if visible
-"asset_id": the hospital asset ID on a tag, starting with PMBH, HMN, COF, CCN, KEM, CN, CO, PM or DO; "" if none is visible
-"details": other rating data in one line (refrigerant and charge, voltage, phase, current, kW, pressure, IP rating, motor make)
-"unclear": array of the keys above whose value you could not read with confidence
-"photo_issue": "" when the plate is readable; otherwise one short sentence telling the photographer what to fix, such as glare over the serial number, too far away, blurred, plate cut off
-
-Asset type list: ${types.join("; ")}`;
-// Online OCR works with the key each person enters: a Claude (Anthropic) API key or a Google AI Studio key. The key decides the service.
-const keyService = k => /^sk-ant-/i.test(k) ? "claude" : "google";
-const OCR_KEYS = ["make","model_name","model_number","serial","manufacture_date","asset_type","asset_label","capacity","barcode","asset_id","details"];
-const OCR_SCHEMA = {type:"object",additionalProperties:false,required:OCR_KEYS.concat(["unclear","photo_issue"]),
-  properties:Object.assign(Object.fromEntries(OCR_KEYS.map(k=>[k,{type:"string"}])),{unclear:{type:"array",items:{type:"string"}},photo_issue:{type:"string"}})};
-const parseJsonReply = txt => { let o = null; try { o = JSON.parse(txt); } catch(e) { const m = /\{[\s\S]*\}/.exec(txt||""); if (m) { try { o = JSON.parse(m[0]); } catch(x) {} } } if (Array.isArray(o)) o = o[0]; return (o && typeof o==="object") ? o : null; };
-const waitFor = (ms, signal) => new Promise((res,rej) => { const t = setTimeout(res, ms); signal.addEventListener("abort", () => { clearTimeout(t); rej({name:"AbortError"}); }, {once:true}); });
-async function callClaude(prompt, imgs, ctl, onBusy){
-  const body = JSON.stringify({model:"claude-opus-5-5", max_tokens:16000,
-    output_config:{effort:"low", format:{type:"json_schema", schema:OCR_SCHEMA}},   // reading a plate needs little reasoning; low is much quicker
-    fallbacks:"default",   // if the request is declined, the API retries it on a suitable model by itself
-    messages:[{role:"user", content:imgs.map(d => ({type:"image",source:{type:"base64",media_type:"image/jpeg",data:d}})).concat([{type:"text",text:prompt}])}]});
-  let r = null, err = null;
-  for (let attempt=0; attempt<3; attempt++) {
-    r = await fetch("https://api.anthropic.com/v1/messages",{method:"POST",signal:ctl.signal,body,headers:{"content-type":"application/json","x-api-key":onlineKey(),
-      "anthropic-version":"2026-10-21","anthropic-beta":"server-side-fallback-2026-07-01","anthropic-dangerous-direct-browser-access":"true"}});
-    if (r.ok) break;
-    let t = "", msg = ""; try { const e = (await r.clone().json()).error||{}; t = e.type||""; msg = e.message||""; } catch(e) {}
-    err = {code: r.status===401 || r.status===403 || t==="authentication_error" || t==="permission_error" ? "key" : r.status===429 ? "quota" : (r.status===529 || r.status>=500 || t==="overloaded_error") ? "busy" : r.status===402 ? "billing" : "api", message:msg};
-    if (err.code!=="busy" && err.code!=="quota") throw err;
-    if (attempt===2) break;
-    const ra = parseFloat(r.headers.get("retry-after")||""); if (err.code==="quota" && !(ra<=10)) break;
-    onBusy(); await waitFor(isFinite(ra) && ra>0 ? Math.min(ra,10)*1000 : 2000*(attempt+1), ctl.signal);
-  }
-  if (!r || !r.ok) throw err || {code:"api"};
-  const j = await r.json();
-  if (j.stop_reason==="refusal") throw {code:"api", message:"The photos were declined"};
-  const out = parseJsonReply((j.content||[]).filter(b => b.type==="text").map(b => b.text).join(""));
-  if (!out) throw {code:"api", message:"The reply could not be understood"};
-  return out;
-}
-async function callGoogle(prompt, imgs, ctl, onBusy){
-  const models = await pickModel(ctl.signal);
-  const parts = [{text:prompt}].concat(imgs.map(d => ({inline_data:{mime_type:"image/jpeg", data:d}})));
-  let noThinkOk = true;
-  const call = m => { const gc = {temperature:0,responseMimeType:"application/json"};
-    if (noThinkOk && /^gemini-2\.5-flash/.test(m)) gc.thinkingConfig = {thinkingBudget:0};   // 2.5 Flash thinks by default, which is slow
-    return fetch(GAPI+"models/"+m+":generateContent",{method:"POST",signal:ctl.signal,headers:{"Content-Type":"application/json","x-goog-api-key":onlineKey()},
-      body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:gc})}); };
-  // The service is sometimes overloaded for a few seconds: retry, then try the next model, before giving up.
-  let r = null, lastErr = null;
-  outer: for (const m of models) for (let attempt=0; attempt<2; attempt++) {
-    r = await call(m);
-    if (r.ok) break outer;
-    let msg = ""; try { msg = ((await r.clone().json()).error||{}).message||""; } catch(e) {}
-    if (r.status===400 && noThinkOk && /thinking/i.test(msg)) { noThinkOk = false; attempt--; continue; }   // that model refused the setting: ask again without it
-    const busy = r.status===503 || r.status===500 || /overloaded|high demand|unavailable/i.test(msg);
-    lastErr = {code: busy ? "busy" : r.status===429 ? "quota" : (r.status===401 || r.status===403 || /api key/i.test(msg)) ? "key" : "api", message:msg};
-    if (lastErr.code==="key") throw lastErr;
-    if (r.status===404) { try { localStorage.removeItem(NS+"ocrmodel"); } catch(e) {} break; }
-    if (!busy && lastErr.code!=="quota") throw lastErr;
-    onBusy();
-    if (attempt===0) await waitFor(1800, ctl.signal); else break;
-  }
-  if (!r || !r.ok) throw lastErr || {code:"api"};
-  const j = await r.json();
-  const out = parseJsonReply((((j.candidates||[])[0]||{}).content||{}).parts ? j.candidates[0].content.parts.map(p=>p.text||"").join("") : "");
-  if (!out) throw {code:"api", message:"The reply could not be understood"};
-  return out;
-}
-async function readOnline(){
-  if (!cur || !cur.photos.length) return;
-  if (!onlineOk()) return openHelp();
-  if (!Store.online()) return setAi({bad:true,retry:true,msg:"No connection. Use the on-phone reader now, and Online OCR when you have signal."});
-  if (aiCtl) aiCtl.abort();
-  const ctl = aiCtl = new AbortController(), forKey = cur.key, t0 = Date.now();
-  let slow = false;
-  const tick = setInterval(() => { if (aiCtl!==ctl || !cur || cur.key!==forKey) return clearInterval(tick); const sec = Math.round((Date.now()-t0)/1000);
-    if (sec>=40) { slow = true; clearInterval(tick); ctl.abort(); return; }
-    const box = $("aistatus"), g = box && box.querySelector(".grow"); if (g && /^Online OCR is (reading|busy)/.test(g.textContent)) g.textContent = g.textContent.replace(/ \(\d+ s\)$/,"")+" ("+sec+" s)"; }, 1000);
-  setAi({busy:true,msg:"Online OCR is reading the photos…",stop:true});
-  try {
-    const photos = byTag(cur.photos).slice(0,6);
-    const blobs = (await Promise.all(photos.map(p=>Store.photoBlob(p)))).filter(Boolean);
-    if (!blobs.length) throw {code:"photo"};
-    const T = await loadList("types");
-    const prompt = promptFor(blobs.length, T.raw, "");
-    const imgs = []; for (const b of blobs) imgs.push(await toB64(await shrinkFor(b, 1200000, 2400)));
-    const onBusy = () => { if (cur && cur.key===forKey) setAi({busy:true,msg:"Online OCR is busy. Trying again…",stop:true}); };
-    const out = keyService(onlineKey())==="claude" ? await callClaude(prompt, imgs, ctl, onBusy) : await callGoogle(prompt, imgs, ctl, onBusy);
-    if (!cur || cur.key!==forKey) return;
-    if (!out.barcode && !cur.barcode) out.barcode = await detectBarcode(blobs);
-    $("rawtext").hidden = true;
-    const got = await applyRead(out, forKey); if (!got) return;
-    const unclear = Array.isArray(out.unclear) ? out.unclear.filter(k => typeof k==="string" && KEYMAP[k] && typeof out[k]==="string" && out[k].trim()).map(k=>F[KEYMAP[k]] ? F[KEYMAP[k]].label.toLowerCase().replace(/,.*$/,"") : k) : [];
-    const issue = typeof out.photo_issue==="string" ? out.photo_issue.trim() : "";
-    setAi({retry:true, bad:!got.length, msg: got.length ? "Filled in: "+got.join(", ")+"."+(unclear.length?" Not confident about: "+unclear.join(", ")+".":"")+(issue?" "+issue:"")+" Check each against the photos."
-      : (issue || "Nothing new was found.")+" Retake the photo closer and square on, or type the details."});
-  } catch(e) {
-    if (!cur || cur.key!==forKey) return;
-    const code = e && e.code;
-    if (e && e.name==="AbortError" && slow) { if (aiCtl===ctl) aiCtl = null; toast("Online OCR took too long. Reading on this phone instead."); return readDevice(); }
-    if (e && e.name==="AbortError") return setAi({msg:"Stopped. Type the details or read again.",retry:true});
-    if (code==="busy" || code==="quota" || !code) {   // do not leave the user stuck: read it on the phone instead
-      if (aiCtl===ctl) aiCtl = null;
-      toast(code==="quota" ? "Online OCR has reached its limit for now. Reading on this phone instead." : !code ? "Online OCR could not be reached. Reading on this phone instead." : "Online OCR is busy right now. Reading on this phone instead.");
-      return readDevice();
-    }
-    setAi({bad:true,retry:true,msg: code==="key" ? "Your Online OCR key was not accepted. Check it in Setup." : code==="billing" ? "Your Online OCR account has no credit left. Add credit, or use the on-phone reader."
-      : "Online OCR could not process the photos"+(e.message?": "+String(e.message).slice(0,140):".")+" Use the on-phone reader or type the details."});
-  } finally { clearInterval(tick); if (aiCtl===ctl) aiCtl = null; }
-}
+/* --- no online reader: everything is read on the device; nothing is sent anywhere --- */
+const onlineKey = () => ""; const keyService = () => "";
+function readOnline(){ return readDevice(); }
 
 /* ---------- sheets ---------- */
 function openSheet(title, build, onClose){
@@ -3291,7 +3123,7 @@ $("btn-unlock").onclick = async () => {
 };
 (async function start(){
   const hk = /[#&]key=([^&]+)/.exec(location.hash), hc = /[#&]code=([^&]+)/.exec(location.hash);
-  if (hk) { try { localStorage.setItem(NS+"ocrkey", decodeURIComponent(hk[1])); localStorage.setItem(NS+"reader","online"); localStorage.removeItem(NS+"ocrmodel"); reader = "online"; } catch(e) {} }
+  try { localStorage.removeItem(NS+"ocrkey"); localStorage.removeItem(NS+"ocrmodel"); if (localStorage.getItem(NS+"reader")==="online") localStorage.setItem(NS+"reader","device"); } catch(e) {}   // no online reader any more
   if (hk || hc) history.replaceState(null, "", location.pathname + location.search);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
   Store.ready = Store.init(); await Store.ready;
