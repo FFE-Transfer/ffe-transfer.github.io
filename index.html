@@ -1286,11 +1286,13 @@ function openRoomMode(){
       else { if (type) pal.append(el("div",{class:"cap",text:"Usually in "+(type.t.toLowerCase().startsWith("other") ? "this room" : (/^[aeiou]/i.test(type.t) ? "an " : "a ")+type.t.toLowerCase())+(type.from ? " (taken from the new building's design sheets)" : "")+". Tap once for each one there:"})); list.forEach(o => pal.append(tile(o))); }
       refreshGo(); };
     const drawTypes = () => { types.replaceChildren(...ROOM_TYPES.map(t => el("button",{type:"button",class:"optb","aria-pressed":type===t?"true":"false",onclick:()=>{ type = t; if (t.preset && !counts.size) { for (const [c,n] of Object.entries(t.preset)) if (icsByCode(c)) counts.set(c, n); info.textContent = (info.textContent ? info.textContent+" · " : "")+"Filled in like "+t.presetFrom+". Change the numbers to match this room."; } drawTypes(); drawPal(); }}, t.t))); };
-    const setRoom = () => { const c = roomCode(inp.value) || inp.value.trim().toUpperCase(); if (c===room && info.textContent) return; room = c; const nm = roomNameOf(c), s = roomSpot(c); if (c && nm && inp.value!==nm) inp.value = nm;
+    const setRoom = fill => { const c = roomCode(inp.value) || inp.value.trim().toUpperCase(); if (fill===true && c && roomNameOf(c) && inp.value!==roomNameOf(c)) inp.value = roomNameOf(c); if (c===room && info.textContent) return; room = c; const nm = roomNameOf(c), s = roomSpot(c);
       info.textContent = !c ? "" : [nm || c, s ? "on "+planName(s.p) : (planForRoom(c) ? "not found on the plan, you can place items yourself" : "")].filter(Boolean).join(" · ");
       const t = roomTypeFor(nm); if (t && !counts.size) { type = t; drawTypes(); }
       drawPal(); };
-    inp.addEventListener("change", setRoom); inp.addEventListener("input", () => { if (roomCode(inp.value)) setRoom(); else { room = inp.value.trim().toUpperCase(); refreshGo(); } });
+    // while typing, only a full room number counts (MD04 is not MD004); the name is filled in once you pick or leave the box
+    const fullNo = v => /\b[A-Z]{2,3}[\s.\-]*\d{3}[A-Z]?\b/i.test(v);
+    inp.addEventListener("change", () => setRoom(true)); inp.addEventListener("input", () => { if (fullNo(inp.value)) setRoom(); else { room = inp.value.trim().toUpperCase(); info.textContent = ""; refreshGo(); } });
     // search any dRofus item
     const q = el("input",{type:"search",placeholder:"Search other dRofus items",autocomplete:"off",style:"font-size:18px"}), res = el("div",{class:"results"});
     q.addEventListener("input", () => { res.replaceChildren(); const t = q.value.trim().toLowerCase(); if (t.length<2) return;
@@ -1991,7 +1993,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-0934";
+const PACK_VERSION = "2026-12-08-0941";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
