@@ -1371,10 +1371,19 @@ async function planPdfs(){
       const w = Math.max(bold.widthOfTextAtSize(l1, 5.5), font.widthOfTextAtSize(l2, 4));
       page.drawRectangle({x:px+10, y:py-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
       page.drawText(l1, {x:px+11.5, y:py+1, size:5.5, font:bold, color:col}); page.drawText(l2, {x:px+11.5, y:py-5, size:4, font, color:rgb(0.12,0.12,0.12)});
-      const note = pdfSafe(["Asset ID: "+(e.id||"-"), "Serial: "+(e.serial||"-"), "dRofus item: "+([e.ics, e.icsName].filter(Boolean).join(" ")||"-"), "Asset name: "+(e.name||"-"), "Room: "+(e.room||"-"),
-        it.room ? "Placed at the room number (no mark drawn)" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
-      const a = doc.context.obj({Type:"Annot", Subtype:"Circle", Rect:[px-9, py-9, px+9, py+9], Contents:PDFHexString.fromText(note), T:PDFHexString.fromText(pdfSafe(e.id || e.serial || "Asset")), NM:PDFHexString.fromText(e.key), C:[col.red, col.green, col.blue], BS:{W:0}, F:4});
-      page.node.addAnnot(doc.context.register(a)); }
+      // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
+      const note = pdfSafe(["Item: "+(e.icsName || e.name || "-"), "Asset ID: "+(e.id||"-"), "dRofus code: "+(e.ics||"-"), "Asset name: "+(e.name||"-"), "Serial: "+(e.serial||"-"), "Room: "+(e.room||"-"),
+        it.room ? "Placed at the room number" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
+      const R = 10, k = 0.5523*R, cr = [col.red, col.green, col.blue].map(v => v.toFixed(3)).join(" ");
+      const ring = `q ${cr} RG 1.2 w ${R} ${2*R-0.6} m ${R+k} ${2*R-0.6} ${2*R-0.6} ${R+k} ${2*R-0.6} ${R} c ${2*R-0.6} ${R-k} ${R+k} 0.6 ${R} 0.6 c ${R-k} 0.6 0.6 ${R-k} 0.6 ${R} c 0.6 ${R+k} ${R-k} ${2*R-0.6} ${R} ${2*R-0.6} c S Q`;
+      const ap = doc.context.register(doc.context.stream(ring, {Type:"XObject", Subtype:"Form", BBox:[0, 0, 2*R, 2*R]}));
+      const title = pdfSafe(e.id || e.serial || "Asset");
+      const aRef = doc.context.nextRef(), pRef = doc.context.nextRef();
+      doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Circle", Rect:[px-R, py-R, px+R, py+R], Contents:PDFHexString.fromText(note), T:PDFHexString.fromText(title), Subj:PDFHexString.fromText(pdfSafe(e.icsName || e.name || "Asset")),
+        NM:PDFHexString.fromText(e.key), C:[col.red, col.green, col.blue], BS:{W:1.2}, F:4, AP:{N:ap}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(e.at||""))}));
+      doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[px+R, py-40, px+R+170, py+R+30], Parent:aRef, Open:false, F:28}));
+      page.node.addAnnot(aRef); page.node.addAnnot(pRef);
+    }
     // schedule
     let sp = null, y = 0; const rows = on.slice().sort((a,b) => (a.live===b.live ? 0 : a.live ? -1 : 1));
     const head = () => { sp = doc.addPage([1191, 842]); y = 790;
@@ -1437,7 +1446,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1142";
+const PACK_VERSION = "2026-12-07-1147";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
