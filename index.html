@@ -1312,6 +1312,7 @@ function openRoomMode(){
           ...(res.codes.length ? [el("div",{style:"margin-top:6px",text:"Codes seen (each once): "+res.codes.join(", ")+". Type each into the right item's Asset ID."})] : []),
           ...(res.people ? [el("div",{class:"warn",style:"margin-top:6px",text:"A person may be in "+(res.people>1?"some photos":"a photo")+". The photos were not kept, but please only photograph empty rooms."})] : []));
         try { localStorage.setItem(NS+"roomcodes", JSON.stringify({room, codes:res.codes})); } catch(e) {}
+        try { const k = NS+"seen:"+room, old = JSON.parse(localStorage.getItem(k)||"[]"); localStorage.setItem(k, JSON.stringify([...new Set([...res.items.keys(), ...old])].slice(0,60))); } catch(e) {}
       } catch(e) { pmsg.textContent = "Photo recognition could not start on this phone. Tap the items in below instead."; }
       finally { pbtn.disabled = false; } };
     const photoBox = el("div",{class:"opt",style:"margin:10px 0"}, el("div",{class:"note",text:"Only if nobody is in the room: take a few photos that together show the whole room. The app suggests the items it sees, without counting any twice."}), pbtn, pfile, pmsg);
@@ -1594,6 +1595,7 @@ function renderMap(form){
       if (v==="all") for (const r of same) await offPlan(r.key);
       if (mine) cur.loc = {p:mv.p, m:[], off:true};
       changed(v==="all" ? "All items in "+roomLabel(rm)+" taken off the plan." : "Taken off the plan."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
+    el("button",{type:"button",class:"mtool mtadd",onclick:()=>addItemSheet()}, ico('<path d="M12 5v14M5 12h14"/>'), el("span",{text:"Add item"})),
     full);
   // full screen: a top bar with the building/floor to switch plans, the message line, and Done
   const fbar = el("div",{class:"mapfbar"},
@@ -1814,6 +1816,59 @@ function renderMap(form){
     if (mv.tool==="pin" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return; await addMark({t:"pin", x:+x.toFixed(5), y:+y.toFixed(5)}); mv.sel = cur.key; showSel(); return; }
     if (mv.tool==="move" && tap) { if (mv.fan) { mv.fan = null; draw(); }
       if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
+  // Add item: search every ICS 1.11 item; what this room is likely to have comes first
+  // everyday words for what ICS 1.11 calls something else (a cupboard is mostly a CABINET there)
+  const SYN = {cupboard:["cupboard","cabinet"], cabinet:["cabinet","cupboard"], desk:["desk","workstation"], workstation:["workstation","desk"],
+    fridge:["fridge","refrigerator"], refrigerator:["refrigerator","fridge"], tv:["display screen","television"], television:["display screen","television"], screen:["screen","monitor"],
+    monitor:["monitor","display screen"], computer:["computer","pc"], trolley:["trolley","cart"], cart:["cart","trolley"], bin:["bin"], couch:["couch","lounge","sofa"], sofa:["sofa","lounge"],
+    shelf:["shelf","shelving"], shelves:["shelving","shelf"], drawers:["drawer"], bed:["bed","cot"], stool:["stool"], microwave:["microwave"], printer:["printer"]};
+  function addItemSheet(){
+    const rm = roomCode(room.value) || roomCode(cur.roomNo) || "";
+    const type = rm ? roomTypeFor(roomNameOf(rm)) : null;
+    let seen = []; try { seen = JSON.parse(localStorage.getItem(NS+"seen:"+rm)||"[]"); } catch(e) {}
+    const here = records.filter(r => rm && roomCode(r.roomNo)===rm).map(r => r.icsCode || r.drawnCode).filter(Boolean);
+    const rec = new Map();   // code -> why it is suggested
+    for (const c of seen) rec.set(c, "seen in your photos");
+    for (const c of here) if (!rec.has(c)) rec.set(c, "already in this room");
+    for (const c of (type ? type.items : [])) if (!rec.has(c)) rec.set(c, "usual in "+(type.t.toLowerCase().startsWith("other") ? "this kind of room" : type.t.toLowerCase()));
+    const recItems = [...rec.keys()].map(icsByCode).filter(o => o && !NOT_TX.has(o.c));
+    const recWords = new Set(); for (const o of recItems) for (const w of String(o.n).toLowerCase().split(/[\s,:\/]+/)) if (w.length>2) recWords.add(w);
+    const score = o => { const why = rec.get(o.c); if (why) return why.startsWith("seen") ? 300 : why.startsWith("already") ? 200 : 100;   // then items sharing details with the suggestions (full height, mobile, 4 drawer…)
+      let n = 0; for (const w of String(o.n).toLowerCase().split(/[\s,:\/]+/)) if (w.length>2 && recWords.has(w)) n++; return n; };
+    let added = 0;
+    openSheet("Add an item"+(rm ? " to "+roomLabel(rm) : ""), (body, close) => {
+      const q = el("input",{type:"search",placeholder:"Search all ICS 1.11 items, e.g. cupboard",autocomplete:"off",style:"font-size:18px;width:100%"});
+      const msg = el("div",{class:"note",style:"margin:6px 0"}), list = el("div",{class:"rpal",style:"max-height:55vh;overflow:auto"});
+      const row = (o, why) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
+        return el("button",{type:"button",class:"radd",style:"width:100%",onclick:()=>place(o)}, art,
+          el("span",{class:"rname"}, el("span",{text:o.n}), el("small",{style:"display:block;opacity:.7;font-weight:500",text:o.c+(why ? " · "+why : "")}), o.extra ? el("span",{class:"chip bad",style:"font-size:12px",text:"Not in ICS 1.11"}) : ""),
+          el("span",{class:"rplus",text:"+"})); };
+      const head = t => el("div",{class:"cap",style:"margin:10px 0 4px;font-weight:700",text:t});
+      const draw2 = () => { const t = q.value.trim().toLowerCase(), words = t.split(/\s+/).filter(Boolean); list.replaceChildren();
+        if (!words.length) { if (recItems.length) { list.append(head("Suggested for this room")); recItems.forEach(o => list.append(row(o, rec.get(o.c)))); }
+          list.append(el("div",{class:"note",style:"margin-top:8px",text:"Type to search all "+(PACK.lists.ics||[]).length+" ICS 1.11 items."})); return; }
+        const hit = (txt, w) => (SYN[w] || [w]).some(v => txt.includes(v)) || Object.entries(SYN).some(([k, vs]) => w.length>2 && k.startsWith(w) && vs.some(v => txt.includes(v)));
+        const all = [...(PACK.lists.ics||[]), ...[...EXTRA.values()]].filter(o => !NOT_TX.has(o.c) && words.every(w => hit((o.n+" "+o.c).toLowerCase(), w)));
+        const uniq = [...new Map(all.map(o => [o.c, o])).values()].map(o => [score(o), o]).sort((a,b) => b[0]-a[0] || String(a[1].n).localeCompare(String(b[1].n)));
+        const top = uniq.filter(([s]) => s>0), rest = uniq.filter(([s]) => s===0);
+        if (!uniq.length) { list.append(el("div",{class:"note",text:"No ICS 1.11 item matches “"+q.value+"”."})); return; }
+        if (top.length) { list.append(head("Best for this room")); top.slice(0,40).forEach(([s,o]) => list.append(row(o, rec.get(o.c) || "similar to what is usual here"))); }
+        if (rest.length) { list.append(head(top.length ? "All other matches" : "Matches")); rest.slice(0,120).forEach(([s,o]) => list.append(row(o, ""))); } };
+      const place = async o => {
+        let [x, y] = toWorld(cw/2, ch/2); const b = BOUNDS[rm];
+        if (b && b.p===mv.p) { if (!inPoly(x, y, b.pts)) { const s0 = roomSpot(rm); if (s0) { x = s0.x; y = s0.y; } } }
+        else if (rm) { const s0 = roomSpot(rm); if (s0 && s0.p===mv.p) { x = s0.x; y = s0.y; } }
+        const gx = 70/(W()*mv.k), gy = 60/(H()*mv.k); x += ((added%3)-1)*gx; y += (Math.floor(added/3)%3-1)*gy;   // about a finger apart on screen   // a little apart, so they do not sit on top of each other
+        if (b && b.p===mv.p) { const q2 = clampIn(b, x, y); if (q2) { x = q2[0]; y = q2[1]; } }
+        const k = await addAssetAt(o, rm || cur.roomNo || "", mv.p, +x.toFixed(5), +y.toFixed(5)); added++;
+        mv.sel = k; showSel(); draw();
+        msg.textContent = added+" added"+(rm ? " to "+roomLabel(rm) : "")+". Last: "+String(o.n).split(",")[0]+". Tap more, or Done and drag them into place.";
+        status.textContent = added+" item"+(added>1?"s":"")+" added. Drag each one to its spot."; };
+      q.addEventListener("input", draw2);
+      body.append(q, msg, list, el("button",{type:"button",class:"btn primary block",style:"margin-top:10px",text:"Done",onclick:close}));
+      draw2(); setTimeout(() => { try { q.focus(); } catch(e) {} }, 50);
+    });
+  }
   // After drawing round something: say what it is. This asset's item comes first, then what that kind of room usually has.
   async function whatIsHere(x, y){
     let near = null, best = 1/0; for (const [c, r] of Object.entries(MAPS.rooms)) { if (r[0]!==mv.p) continue; const d = Math.hypot((r[1]-x)*W(), (r[2]-y)*H()); if (d<best) { best = d; near = c; } }
@@ -1993,7 +2048,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-0941";
+const PACK_VERSION = "2026-12-08-1010";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
