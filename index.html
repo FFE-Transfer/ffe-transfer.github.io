@@ -281,10 +281,7 @@ body.desk{display:grid;grid-template-columns:minmax(380px,30%) 1fr;height:100vh;
 .desk .bar .btn{flex:0 1 auto;min-width:150px} .desk .bar .wrap{justify-content:flex-end}
 .desk #view-list .bar .wrap{justify-content:stretch} .desk #view-list .bar .btn{flex:1;min-width:0}
 body.mapfull .scrim{z-index:95}
-.v3d{position:fixed;inset:0;z-index:120;background:#eef2f5;display:flex;flex-direction:column}
-.v3dbar{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:#0f3b33;color:#fff;font-size:17px}
-.v3dcv{flex:1;touch-action:none;display:block}
-.v3dmsg{position:absolute;left:12px;right:12px;bottom:14px;background:rgba(255,255,255,.94);border-radius:12px;padding:10px 14px;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.12)} body.mapfull #toast{z-index:96}
+
 .mselbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:14px;background:var(--surface);box-shadow:0 6px 22px rgba(0,0,0,.22);border:1.5px solid #0b8a63}
 .mselbar .grow{display:flex;flex-direction:column;min-width:0} .mselbar b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mselbar small{font-size:13px;opacity:.75}
 .mselbar .mtool{flex:0 0 auto;min-width:52px} .mselbar .mtool span:first-child{font-size:20px;line-height:1}
@@ -1157,6 +1154,7 @@ let ROOM_TYPES = [];
 // items drawn in a room on the architect's room sheets; ones without an ICS 1.11 row become extra items (flagged red)
 const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered as suggestions (they can still be typed)
 const EXTRA = new Map();
+let HIDE_SUG = new Set(); try { HIDE_SUG = new Set(JSON.parse(localStorage.getItem(NS+"hidesug")||"[]")); } catch(e) {}   // suggestions the user said not to show
 // inner outline of each room on the plans (traced from the plan drawing); items are kept inside their own room
 let BOUNDS = {};
 function inPoly(x, y, pts){ let c = false; for (let i=0, j=pts.length-1; i<pts.length; j=i++) { const [xi,yi] = pts[i], [xj,yj] = pts[j];
@@ -1168,7 +1166,11 @@ function clampIn(b, x, y){ if (inPoly(x, y, b.pts)) return null;
   const cx = P.reduce((a,q)=>a+q[0],0)/P.length, cy = P.reduce((a,q)=>a+q[1],0)/P.length;   // a little in from the wall
   return [best[0]+(cx-best[0])*0.06, best[1]+(cy-best[1])*0.06]; }
 // real size: plan units per millimetre (calibrated so the plans' single bedrooms come out at the standard 16.5 m²)
-let PLAN_PER_MM = 0.01627;
+// plan units per millimetre, per plan. Estimated so the plans' single bedrooms come out at the standard 16.5 m², until it
+// is measured on the plan with the Scale tool (a door, a room width...). Measured scales travel in the phone/computer file.
+const PPM_EST = 0.01627; let SCALES = {};
+const ppm = p => (SCALES[p] && SCALES[p].v) || PPM_EST;
+(async () => { try { SCALES = (await Store.getKV("scales")) || {}; } catch(e) {} })();
 const FOOT = [[/BARIATRIC.*BED|BED.*BARIATRIC/i,1300,2300],[/BASSINET|COT\b|CRIB/i,500,900],[/HUMIDICRIB|INCUBATOR|RESUSCITAIRE/i,800,1000],[/\bBED\b|STRETCHER|TROLLEY: patient/i,1000,2200],
  [/COUCH|EXAMINATION TABLE/i,700,1900],[/OVERBED/i,900,450],[/BEDSIDE|LOCKER: bedside|CABINET: bedside/i,450,500],[/RECLINER/i,800,1000],[/CHAIR: patient|CHAIR: bariatric/i,700,800],
  [/WHEELCHAIR/i,650,1050],[/HOIST|LIFTER: patient, mobile|LIFTER: patient$/i,700,1200],[/COMMODE|CHAIR: shower/i,600,600],[/LOUNGE: 3|SOFA/i,1900,850],[/LOUNGE: 2/i,1400,850],[/LOUNGE: 1|ARMCHAIR/i,850,850],
@@ -1186,7 +1188,7 @@ function footprint(e){   // width and depth in mm: the item's own sizes if typed
 const entRec = t => (cur && cur.key===t.key) ? cur : records.find(r => r.key===t.key) || (MV_ARC||[]).find(a => a.key===t.key) || {};
 // lay new items out inside the room without overlapping each other or what is already there (largest first)
 function layoutInRoom(b, W, H, sizes, taken){
-  const toMm = ([x,y]) => [x*W/PLAN_PER_MM, y*H/PLAN_PER_MM], poly = b.pts.map(toMm);
+  const PLAN_PER_MM = ppm(b.p), toMm = ([x,y]) => [x*W/PLAN_PER_MM, y*H/PLAN_PER_MM], poly = b.pts.map(toMm);
   const inside = (x,y) => inPoly(x, y, poly), xs = poly.map(q=>q[0]), ys = poly.map(q=>q[1]);
   const cx = xs.reduce((a,v)=>a+v,0)/xs.length, cy = ys.reduce((a,v)=>a+v,0)/ys.length, gap = 350;
   const boxes = (taken||[]).map(([x,y,w,d]) => { const [X,Y] = toMm([x,y]); return [X-w/2, Y-d/2, X+w/2, Y+d/2]; });
@@ -1228,13 +1230,14 @@ function openRoomMode(){
     const total = () => [...counts.values()].reduce((a,b)=>a+b,0);
     const refreshGo = () => { const n = total(); go.disabled = !n || !room; go.textContent = n ? "Add "+n+" item"+(n>1?"s":"")+" to "+(room||"the room") : "Tap the items in the room"; };
     const tile = o => { const n = counts.get(o.c)||0, art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
+      const hide = n ? null : el("button",{type:"button",class:"rminus","aria-label":"Do not suggest "+o.n,title:"Do not suggest this",onclick:()=>{ HIDE_SUG.add(o.c); try { localStorage.setItem(NS+"hidesug", JSON.stringify([...HIDE_SUG])); } catch(e) {} drawPal(); }}, "×");
       const flag = o.extra ? el("span",{class:"chip bad",style:"font-size:13px",text:"Not in ICS 1.11, extra item"}) : null;
       const b = el("div",{class:"ritem"+(n?" on":"")},
         el("button",{type:"button",class:"radd","aria-label":"Add one "+o.n,onclick:()=>{ counts.set(o.c,(counts.get(o.c)||0)+1); drawPal(); }}, art, el("span",{class:"rname",text:o.n}), flag, n ? el("b",{class:"rcount",text:"× "+n}) : el("span",{class:"rplus",text:"+"})),
-        n ? el("button",{type:"button",class:"rminus","aria-label":"One less",onclick:()=>{ const m = (counts.get(o.c)||0)-1; if (m>0) counts.set(o.c,m); else counts.delete(o.c); drawPal(); }}, "−") : null);
+        hide, n ? el("button",{type:"button",class:"rminus","aria-label":"One less",onclick:()=>{ const m = (counts.get(o.c)||0)-1; if (m>0) counts.set(o.c,m); else counts.delete(o.c); drawPal(); }}, "−") : null);
       return b; };
     const drawPal = () => { pal.replaceChildren();
-      const list = [...new Set([...(type ? type.items : []), ...counts.keys()])].map(icsByCode).filter(Boolean);
+      const list = [...new Set([...(type ? type.items.filter(c => !HIDE_SUG.has(c)) : []), ...counts.keys()])].map(icsByCode).filter(Boolean);
       if (!list.length) pal.append(el("div",{class:"note",text: type ? "No suggestions for this kind of room. Search below." : "Pick the kind of room to see what it usually has, or search below."}));
       else { if (type) pal.append(el("div",{class:"cap",text:"Usually in "+(type.t.toLowerCase().startsWith("other") ? "this room" : (/^[aeiou]/i.test(type.t) ? "an " : "a ")+type.t.toLowerCase())+(type.from ? " (taken from the new building's design sheets)" : "")+". Tap once for each one there:"})); list.forEach(o => pal.append(tile(o))); }
       refreshGo(); };
@@ -1321,147 +1324,6 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
       for (const line of t.split("\n")) { const id = findAssetId(line); if (id) codes.set(id, (codes.get(id)||0)+1); } } catch(e) {}
     img.close && img.close(); }
   return {items: best, codes: [...codes.keys()], people}; }
-// ---- 3D room: the room's outline as a floor, its items as simple 3D models at their real size ----
-// One finger: turn round the room (or drag the selected item). Two fingers pushed up/down: tilt. Pinch: zoom,
-// or, with an item selected, make it bigger or smaller; twist turns it. Items cannot leave the room outline.
-const HEIGHT = [[/BED|STRETCHER|COUCH/i,900],[/OVERBED|TABLE/i,750],[/BEDSIDE|LOCKER/i,850],[/WORKSTATION|DESK/i,740],[/CHAIR|STOOL|LOUNGE|RECLINER|COMMODE|WHEELCHAIR/i,900],
- [/BOOKCASE|CUPBOARD|CABINET: tall|WARDROBE|SHELVING|FRIDGE|REFRIGERATOR/i,1800],[/FILING|CABINET|PEDESTAL/i,1300],[/IV STAND|IV POLE|HOIST|LIFTER/i,1900],
- [/BIN.*(240|660)/i,1070],[/BIN/i,600],[/TROLLEY|CART|LINEN/i,1000],[/WHITEBOARD/i,1800],[/PUMP|MONITOR|COMPUTER|PRINTER|TELEPHONE|DISPLAY/i,450]];
-const heightOf = e => { const own = String(e.dims||"").match(/(\d{3,4})\s*H\b/i); if (own) return +own[1]; const n = String(e.icsName||e.name||"").toUpperCase(), h = n.match(/(\d{3,4})H\b/); if (h) return +h[1];
-  for (const [re,v] of HEIGHT) if (re.test(n)) return v; return 800; };
-async function open3D(room, b, entOf, saveEnt, after){
-  if (typeof THREE==="undefined") { try { await loadScript("lib/three.min.js"); } catch(e) { return toast("The 3D view could not load. Open the app once with internet so it is saved on this phone."); } }
-  const T = THREE, Wp = (MAPS.plans.find(p => p.id===b.p)||{w:2384}).w, Hp = (MAPS.plans.find(p => p.id===b.p)||{h:3370}).h;
-  const mm = (x,y) => [x*Wp/PLAN_PER_MM, y*Hp/PLAN_PER_MM];      // plan 0..1 -> millimetres
-  const poly = b.pts.map(([x,y]) => mm(x,y)), cx = poly.reduce((a,q)=>a+q[0],0)/poly.length, cz = poly.reduce((a,q)=>a+q[1],0)/poly.length;
-  const keys = [...new Set([...(cur && cur.roomNo===room ? [cur.key] : []), ...records.filter(r => r.roomNo===room).map(r => r.key), ...(MV_ARC||[]).filter(a => a.roomNo===room).map(a => a.key)])];
-  const ents = keys.map(entOf).filter(t => t && t.pin && entRec(t).loc && entRec(t).loc.p===b.p);
-  const ov = el("div",{class:"v3d"}), cvs = el("canvas",{class:"v3dcv"}), msg = el("div",{class:"v3dmsg",role:"status",text:"Turn: one finger. Tilt: two fingers up or down. Zoom: pinch. Tap an item to pick it."});
-  const close = () => { cancelAnimationFrame(raf); ren.dispose(); ov.remove(); after(); };
-  ov.append(el("div",{class:"v3dbar"}, el("b",{text:room+" in 3D · "+ents.length+" item"+(ents.length===1?"":"s")}), el("button",{type:"button",class:"btn primary",text:"Done",onclick:close})), cvs, msg);
-  document.body.append(ov);
-  const ren = new T.WebGLRenderer({canvas:cvs, antialias:true}); ren.setPixelRatio(Math.min(2, devicePixelRatio)); ren.setClearColor(0xe9eef2);
-  ren.outputColorSpace = T.SRGBColorSpace; ren.toneMapping = T.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05; ren.shadowMap.enabled = true; ren.shadowMap.type = T.PCFSoftShadowMap;
-  const scene = new T.Scene(), cam = new T.PerspectiveCamera(45, 1, 50, 100000);
-  const pm = new T.PMREMGenerator(ren); scene.environment = pm.fromScene(new T.RoomEnvironment(), 0.04).texture;   // soft indoor light from all round
-  const sun = new T.DirectionalLight(0xffffff, 1.4); sun.position.set(2500, 7000, 3500); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0004; scene.add(sun);
-  // floor = the room outline (no walls), with a dashed edge
-  const shape = new T.Shape(poly.map(([x,z]) => new T.Vector2(x-cx, -(z-cz))));
-  const floor = new T.Mesh(new T.ShapeGeometry(shape), new T.MeshStandardMaterial({color:0xd5dde3, roughness:0.75, side:T.DoubleSide})); floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
-  const edge = new T.LineLoop(new T.BufferGeometry().setFromPoints(poly.map(([x,z]) => new T.Vector3(x-cx, 2, z-cz))), new T.LineBasicMaterial({color:0x2b6fd6})); scene.add(edge);
-  const grid = new T.GridHelper(20000, 20, 0xc9d3dc, 0xdde4ea); grid.position.y = -2; scene.add(grid);
-  // materials and parts, so the items look like the real thing (sizes in mm; the back / head end is towards -z)
-  const std = (c, r=0.6, m=0, o) => new T.MeshStandardMaterial(Object.assign({color:c, roughness:r, metalness:m}, o||{}));
-  const woodTex = (() => { const c = document.createElement("canvas"); c.width = 256; c.height = 256; const g = c.getContext("2d"); g.fillStyle = "#c89a63"; g.fillRect(0,0,256,256);
-    for (let i=0;i<70;i++) { g.strokeStyle = "rgba("+(120+Math.random()*40|0)+","+(80+Math.random()*30|0)+",40,"+(0.08+Math.random()*0.12)+")"; g.lineWidth = 1+Math.random()*2; g.beginPath(); const y = Math.random()*256; g.moveTo(0,y); g.bezierCurveTo(80,y+Math.random()*10-5,170,y+Math.random()*10-5,256,y+Math.random()*8-4); g.stroke(); }
-    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; return t; })();
-  const M = {metal:std(0x8d959c,0.35,0.7), chrome:std(0xdfe3e6,0.18,0.95), dark:std(0x3b4046,0.55,0.2), black:std(0x1f2226,0.5,0.1), white:std(0xf3f4f2,0.45),
-    offwhite:std(0xe4e1da,0.5), wood:std(0xffffff,0.55,0,{map:woodTex}), mattress:std(0xdce9f2,0.85), pillow:std(0xfbfcfd,0.9), vinylBlue:std(0x2e6aa6,0.5), vinylGreen:std(0x7fb6a6,0.7),
-    fabric:std(0x4c5a6b,0.95), rubber:std(0x26292c,0.8), steel:std(0xc7ccd0,0.3,0.85), red:std(0xc9302c,0.45), yellow:std(0xf2c230,0.5), green:std(0x2f7d3a,0.55), screen:std(0x0d1b2a,0.25,0,{emissive:0x1d4e7a, emissiveIntensity:0.35}),
-    glass:std(0xcfe8f5,0.1,0,{transparent:true, opacity:0.35})};
-  const add = (g, m) => { m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
-  const rb = (g, w,h,d, mt, x=0,y=0,z=0, r) => { const m = new T.Mesh(new T.RoundedBoxGeometry(Math.max(w,2),Math.max(h,2),Math.max(d,2), 3, Math.min(r!=null?r:Math.min(w,h,d)*0.12, w/2-0.5, h/2-0.5, d/2-0.5)), mt); m.position.set(x,y+h/2,z); return add(g, m); };
-  const cy = (g, r1,h, mt, x=0,y=0,z=0, r2) => { const m = new T.Mesh(new T.CylinderGeometry(r2!=null?r2:r1, r1, h, 24), mt); m.position.set(x,y+h/2,z); return add(g, m); };
-  const castor = (g, x, z, r=40) => { const w = new T.Mesh(new T.CylinderGeometry(r, r, 22, 18), M.rubber); w.rotation.z = Math.PI/2; w.position.set(x, r, z); add(g, w); cy(g, 8, 50, M.metal, x, r, z); };
-  const corners = (w, d, i=40) => [[-w/2+i,-d/2+i],[w/2-i,-d/2+i],[-w/2+i,d/2-i],[w/2-i,d/2-i]];
-  const handle = (g, x, y, z, len=120, vert=false) => { const m = new T.Mesh(new T.CylinderGeometry(7,7,len,10), M.chrome); if (!vert) m.rotation.z = Math.PI/2; m.position.set(x,y,z); add(g, m); };
-  const drawers = (g, w, h, d, n, mt, y0=60) => { rb(g, w, h-y0, d, mt, 0, y0, 0, 8); const fh = (h-y0-20)/n; for (let i=0;i<n;i++) { rb(g, w-30, fh-14, 12, mt, 0, y0+10+i*fh+7, d/2, 4); handle(g, 0, y0+10+i*fh+fh-35, d/2+22, Math.min(160, w*0.4)); } };
-  function model(e, w, d, h){
-    const n = String(e.icsName||e.name||"").toUpperCase(), g = new T.Group();
-    if (/BASSINET|\bCOT\b/i.test(n)) { for (const [x,z] of corners(w,d,50)) castor(g,x,z,30); rb(g, w*0.7, 40, d*0.8, M.metal, 0, 70); cy(g, 25, h-420, M.metal, 0, 110, 0); rb(g, w, 260, d, M.glass, 0, h-260, 0, 30); rb(g, w*0.9, 50, d*0.9, M.mattress, 0, h-250, 0); }
-    else if (/\bBED\b|STRETCHER|TROLLEY: patient/i.test(n)) {   // hospital bed: castors, chassis, deck, mattress, pillow, head and foot boards, side rails
-      for (const [x,z] of corners(w,d,70)) castor(g,x,z,55); rb(g, w*0.7, 90, d*0.8, M.dark, 0, 120, 0, 10); rb(g, w*0.92, 40, d*0.9, M.metal, 0, 330, 0, 6);
-      rb(g, w*0.94, 160, d*0.88, M.mattress, 0, 370, d*0.02, 45); rb(g, w*0.6, 90, 330, M.pillow, 0, 530, -d/2+260, 40);
-      rb(g, w, 520, 45, M.offwhite, 0, 290, -d/2+25, 18); rb(g, w*0.96, 380, 45, M.offwhite, 0, 290, d/2-25, 18);
-      for (const sx of [-1,1]) { rb(g, 30, 220, d*0.32, M.white, sx*(w/2-5), 420, -d*0.2, 12); rb(g, 30, 200, d*0.3, M.white, sx*(w/2-5), 420, d*0.18, 12); } }
-    else if (/COUCH|EXAMINATION/i.test(n)) { rb(g, w*0.6, h-180, d*0.6, M.white, 0, 0, 0); rb(g, w, 120, d, M.vinylBlue, 0, h-120, 0, 30); rb(g, w, 100, d*0.3, M.vinylBlue, 0, h-60, -d/2+d*0.15, 30); }
-    else if (/WHEELCHAIR/i.test(n)) { for (const sx of [-1,1]) { const t = new T.Mesh(new T.TorusGeometry(290, 18, 10, 32), M.rubber); t.rotation.y = Math.PI/2; t.position.set(sx*w/2, 300, -d*0.1); add(g, t); }
-      castor(g,-w/2+80,d/2-60,40); castor(g,w/2-80,d/2-60,40); rb(g, w-80, 60, d*0.45, M.black, 0, 460, 0); rb(g, w-80, 420, 40, M.black, 0, 500, -d*0.25); rb(g, w-60, 20, 80, M.chrome, 0, 180, d/2-60); }
-    else if (/HOIST|LIFTER/i.test(n)) { for (const sx of [-1,1]) rb(g, 60, 60, d, M.metal, sx*(w/2-30), 30, 0); for (const [x,z] of corners(w,d,30)) castor(g,x,z,35); cy(g, 40, h, M.white, 0, 60, -d/2+80); rb(g, 60, 60, d*0.7, M.white, 0, h-60, -d/2+d*0.35); rb(g, 500, 30, 40, M.metal, 0, h-260, d*0.2); }
-    else if (/STOOL/i.test(n)) { for (let i=0;i<5;i++) { const a = i*Math.PI*2/5; rb(g, 40, 30, w*0.45, M.black, Math.sin(a)*w*0.22, 40, Math.cos(a)*w*0.22).rotation.y = a; castor(g, Math.sin(a)*w*0.42, Math.cos(a)*w*0.42, 25); } cy(g, 25, h-160, M.chrome, 0, 60); cy(g, w*0.42, 80, M.vinylBlue, 0, h-90); }
-    else if (/CHAIR: office|CHAIR: task|ERGONOMIC/i.test(n)) {   // office chair on a five-star base
-      for (let i=0;i<5;i++) { const a = i*Math.PI*2/5, arm = rb(g, 40, 35, w*0.45, M.black, Math.sin(a)*w*0.22, 45, Math.cos(a)*w*0.22); arm.rotation.y = a; castor(g, Math.sin(a)*w*0.43, Math.cos(a)*w*0.43, 28); }
-      cy(g, 25, 330, M.chrome, 0, 80); rb(g, w*0.8, 80, d*0.75, M.fabric, 0, 420, d*0.05, 30); rb(g, w*0.72, 520, 70, M.fabric, 0, 520, -d*0.33, 30).rotation.x = -0.12;
-      for (const sx of [-1,1]) { rb(g, 40, 200, 40, M.black, sx*w*0.42, 470, 0); rb(g, 70, 30, d*0.4, M.black, sx*w*0.42, 670, 0, 12); } }
-    else if (/RECLINER|CHAIR: patient|CHAIR: bariatric|CHAIR: high back/i.test(n)) {   // padded vinyl patient chair
-      rb(g, w*0.9, 120, d*0.85, M.dark, 0, 0, 0, 10); for (const [x,z] of corners(w,d,70)) castor(g,x,z,30);
-      rb(g, w*0.7, 170, d*0.7, M.vinylBlue, 0, 300, d*0.08, 50); rb(g, w*0.7, h-150, 160, M.vinylBlue, 0, 300, -d/2+90, 60).rotation.x = -0.15;
-      for (const sx of [-1,1]) rb(g, w*0.14, 330, d*0.75, M.vinylBlue, sx*(w/2-w*0.07), 280, 0, 40); }
-    else if (/LOUNGE|SOFA|ARMCHAIR/i.test(n)) { rb(g, w, 380, d, M.fabric, 0, 60, 0, 40); rb(g, w, 400, d*0.2, M.fabric, 0, 380, -d/2+d*0.1, 40); for (const sx of [-1,1]) rb(g, 150, 250, d, M.fabric, sx*(w/2-75), 380, 0, 40); for (const [x,z] of corners(w,d,60)) cy(g, 20, 60, M.dark, x, 0, z); }
-    else if (/COMMODE|CHAIR: shower/i.test(n)) { for (const [x,z] of corners(w,d,40)) { castor(g,x,z,35); cy(g, 16, h-80, M.white, x, 70, z); } rb(g, w, 60, d*0.9, M.white, 0, 480, 0, 20); rb(g, w*0.9, 300, 40, M.white, 0, 560, -d/2+30, 15); }
-    else if (/CHAIR/i.test(n)) {   // visitor chair: four legs, seat, back, arms
-      for (const [x,z] of corners(w,d,40)) cy(g, 14, 430, M.chrome, x, 0, z); rb(g, w*0.95, 70, d*0.9, /OFFICE AREAS|DINING/i.test(n) ? M.fabric : M.vinylGreen, 0, 430, 0, 25);
-      rb(g, w*0.92, 420, 50, /OFFICE AREAS|DINING/i.test(n) ? M.fabric : M.vinylGreen, 0, 500, -d/2+40, 25).rotation.x = -0.1; if (!/DINING|STACK|MEETING/i.test(n)) for (const sx of [-1,1]) rb(g, 40, 30, d*0.7, M.dark, sx*(w/2-15), 640, 0, 10); }
-    else if (/OVERBED/i.test(n)) { for (const z of [-d/2+30, d/2-30]) rb(g, w*0.6, 30, 40, M.metal, -w*0.15, 30, z); rb(g, 40, 30, d, M.metal, -w/2+50, 30, 0); for (const [x,z] of [[-w/2+40,-d/2+30],[-w/2+40,d/2-30],[w*0.15,-d/2+30],[w*0.15,d/2-30]]) castor(g,x,z,25);
-      cy(g, 30, h-60, M.metal, -w/2+50, 50, 0); rb(g, w, 30, d, M.wood, 0, h-30, 0, 8); }
-    else if (/BEDSIDE|LOCKER: bedside|CABINET: bedside/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,30); rb(g, w, h-90, d, M.offwhite, 0, 60, 0, 12); rb(g, w-30, 150, 12, M.white, 0, h-200, d/2, 6); handle(g, 0, h-120, d/2+20, 140); rb(g, w-30, h-300, 12, M.white, 0, 80, d/2, 6); handle(g, w/2-60, h-360, d/2+20, 120, true); rb(g, w+20, 30, d+20, M.wood, 0, h-30, 0, 8); }
-    else if (/WORKSTATION: corner|L SHAPED/i.test(n)) { const t = 750; rb(g, w, 28, t, M.wood, 0, h-28, -d/2+t/2, 6); rb(g, t, 28, d-t, M.wood, -w/2+t/2, h-28, t/2, 6); rb(g, 30, h-28, t-60, M.dark, w/2-30, 0, -d/2+t/2); rb(g, t-60, h-28, 30, M.dark, -w/2+t/2, 0, d/2-30); rb(g, w-80, 300, 20, M.dark, 0, h-330, -d/2+30); }
-    else if (/WORKSTATION|DESK|TABLE: meeting|TABLE: dining|TABLE: rect/i.test(n)) { rb(g, w, 28, d, M.wood, 0, h-28, 0, 6); if (/WORKSTATION|DESK/i.test(n)) { for (const sx of [-1,1]) rb(g, 30, h-28, d-60, M.dark, sx*(w/2-30), 0, 0); rb(g, w-80, 300, 20, M.dark, 0, h-330, -d/2+30); } else for (const [x,z] of corners(w,d,50)) cy(g, 22, h-28, M.metal, x, 0, z); }
-    else if (/TABLE: round|TABLE: coffee|TABLE.*DIAM/i.test(n)) { cy(g, w/2, 28, M.wood, 0, h-28); cy(g, 35, h-60, M.metal, 0, 30); cy(g, w*0.3, 30, M.dark, 0, 0); }
-    else if (/TABLE/i.test(n)) { rb(g, w, 28, d, M.wood, 0, h-28, 0, 6); for (const [x,z] of corners(w,d,50)) cy(g, 22, h-28, M.metal, x, 0, z); }
-    else if (/PEDESTAL/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,22); drawers(g, w, h, d, 3, M.dark, 45); }
-    else if (/FILING/i.test(n)) drawers(g, w, h, d, /4/i.test(n) ? 4 : 3, M.offwhite, 20);
-    else if (/BOOKCASE|SHELVING|SHELF/i.test(n)) { const wire = /WIRE|STORAGE SOLUTION/i.test(n), mt = wire ? M.steel : M.wood; for (const sx of [-1,1]) rb(g, wire ? 25 : 20, h, d, wire ? M.steel : M.dark, sx*(w/2-12), 0, 0, 4); if (!wire) rb(g, w, h, 10, M.dark, 0, 0, -d/2+5);
-      const nS = Math.max(3, Math.round(h/380)); for (let i=0;i<nS;i++) rb(g, w-30, 20, d-10, mt, 0, 40+i*(h-60)/(nS-1)-(i===nS-1?20:0), 0, 3); if (wire) for (const [x,z] of corners(w,d,25)) castor(g,x,z,30); }
-    else if (/FRIDGE|REFRIG|FREEZER/i.test(n)) { rb(g, w, h, d, /MEDIC|VACCINE|MONITORED/i.test(n) ? M.white : M.white, 0, 0, 0, 20); rb(g, w-20, h*0.62, 10, M.offwhite, 0, h*0.36, d/2, 6); handle(g, w/2-60, h*0.6, d/2+20, 300, true); if (/MEDIC|VACCINE/i.test(n)) rb(g, w-80, h*0.5, 6, M.glass, 0, h*0.42, d/2+8, 4); }
-    else if (/CUPBOARD|CABINET|WARDROBE|LOCKER/i.test(n)) { rb(g, w, h, d, /STEEL|LOCKER/i.test(n) ? M.dark : M.offwhite, 0, 0, 0, 10); for (const sx of [-1,1]) { rb(g, w/2-20, h-40, 10, /STEEL|LOCKER/i.test(n) ? M.dark : M.white, sx*(w/4), 20, d/2, 5); handle(g, sx*25, h*0.55, d/2+20, 160, true); } }
-    else if (/RESUSCITATION|CRASH/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,45); drawers(g, w, h-80, d, 5, M.red, 90); rb(g, w+40, 30, d+40, M.dark, 0, h-80, 0, 8); rb(g, 280, 160, 200, M.yellow, -w*0.15, h-50, 0, 20); }
-    else if (/MEDICATION|TROLLEY: medic/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,45); drawers(g, w, h-60, d, 6, M.offwhite, 90); rb(g, w+30, 30, d+30, M.dark, 0, h-60, 0, 8); }
-    else if (/LINEN|LAUNDRY/i.test(n)) { for (const [x,z] of corners(w,d,40)) { castor(g,x,z,40); cy(g, 14, h-90, M.steel, x, 80, z); } rb(g, w-80, h*0.6, d-80, /SOILED|DIRTY/i.test(n) ? std(0x3d6fb3,0.95) : M.pillow, 0, h*0.3, 0, 60); rb(g, w, 25, d, M.steel, 0, h-25, 0, 6); }
-    else if (/CLEANER|JANITOR/i.test(n)) { for (const [x,z] of corners(w,d,40)) castor(g,x,z,35); rb(g, w, 40, d, M.yellow, 0, 80, 0, 10); cy(g, 160, 300, M.yellow, -w*0.25, 120, 0, 150); rb(g, w*0.4, h-200, 30, M.yellow, w*0.25, 120, -d/2+20); cy(g, 15, 1300, M.chrome, -w*0.25, 120, d*0.2); }
-    else if (/TROLLEY|CART/i.test(n)) { for (const [x,z] of corners(w,d,40)) { castor(g,x,z,45); cy(g, 14, h-90, M.steel, x, 90, z); } for (const y of [250, h-30]) rb(g, w, 25, d, M.steel, 0, y, 0, 6); rb(g, 30, 30, d*0.8, M.chrome, w/2+30, h-80, 0); }
-    else if (/IV STAND|IV POLE|DRIP/i.test(n)) { for (let i=0;i<5;i++) { const a = i*Math.PI*2/5; rb(g, 30, 25, w*0.45, M.steel, Math.sin(a)*w*0.22, 50, Math.cos(a)*w*0.22).rotation.y = a; castor(g, Math.sin(a)*w*0.43, Math.cos(a)*w*0.43, 25); } cy(g, 14, h-80, M.chrome, 0, 75); for (let i=0;i<4;i++) { const a = i*Math.PI/2; cy(g, 6, 120, M.chrome, Math.sin(a)*60, h-60, Math.cos(a)*60); } }
-    else if (/PUMP|MONITOR|DEFIB|ECG|VENTILATOR|ULTRASOUND|SCANNER/i.test(n)) { if (/MOBILE|STAND|TROLLEY|VENTILATOR|ULTRASOUND|ECG/i.test(n)) { for (let i=0;i<5;i++) { const a = i*Math.PI*2/5; castor(g, Math.sin(a)*220, Math.cos(a)*220, 25); } cy(g, 20, 900, M.metal, 0, 60); rb(g, w, 280, d, M.offwhite, 0, 960, 0, 20); rb(g, w*0.8, 180, 10, M.screen, 0, 1010, d/2, 4); }
-      else { rb(g, w, h, d, M.offwhite, 0, 0, 0, 20); rb(g, w*0.7, h*0.45, 8, M.screen, 0, h*0.45, d/2, 4); } }
-    else if (/COMPUTER|DISPLAY|TELEVISION/i.test(n)) { rb(g, 220, 15, 180, M.black, 0, 0, 0); cy(g, 20, 120, M.black, 0, 15); rb(g, Math.max(w,540), 330, 30, M.black, 0, 130, 0, 8); rb(g, Math.max(w,540)-30, 300, 4, M.screen, 0, 145, 16, 2); }
-    else if (/TELEPHONE|PRINTER|MICROWAVE|KETTLE|TOASTER/i.test(n)) rb(g, w, h, d, /PRINTER|MICROWAVE/i.test(n) ? M.offwhite : M.black, 0, 0, 0, 30);
-    else if (/BIN.*(240|660)|WHEELIE/i.test(n)) { rb(g, w, h-60, d, /CLINICAL|YELLOW/i.test(n) ? M.yellow : M.green, 0, 40, 0, 30); rb(g, w+30, 50, d+30, /CLINICAL/i.test(n) ? M.yellow : M.green, 0, h-50, 0, 20); for (const sx of [-1,1]) { const t = new T.Mesh(new T.CylinderGeometry(100,100,40,20), M.rubber); t.rotation.z = Math.PI/2; t.position.set(sx*(w/2-20), 100, -d/2+60); add(g, t); } }
-    else if (/SHARPS/i.test(n)) rb(g, w, h*0.8, d, M.yellow, 0, 0, 0, 20);
-    else if (/BIN/i.test(n)) { cy(g, Math.min(w,d)/2*0.92, h-40, /CLINICAL/i.test(n) ? M.yellow : M.steel, 0, 0, 0, Math.min(w,d)/2*0.82); cy(g, Math.min(w,d)/2*0.95, 40, M.dark, 0, h-40); }
-    else if (/WHITEBOARD/i.test(n)) { for (const sx of [-1,1]) { rb(g, 40, 40, d, M.metal, sx*(w/2-20), 30, 0); castor(g, sx*(w/2-20), -d/2+40, 30); castor(g, sx*(w/2-20), d/2-40, 30); cy(g, 15, h-60, M.metal, sx*(w/2-20), 60); } rb(g, w, 900, 25, M.white, 0, h-1000, 0, 6); }
-    else rb(g, w, h, d, M.offwhite, 0, 0, 0, 20);
-    return g; }
-  const items = [];
-  for (const t of ents) { const e = entRec(t), [fw,fd] = footprint(e), h = heightOf(e), g = new T.Group(); g.userData.t = t; g.userData.base = [fw,fd,h];
-    g.add(model(e, fw, fd, h)); scene.add(g); items.push(g); place(g); }
-  function place(g){ const p = g.userData.t.pin, [x,z] = mm(p.x, p.y), s = p.s || 1; g.position.set(x-cx, 0, z-cz); g.rotation.y = -((p.r||0)*Math.PI/180); g.scale.set(s, 1, s); }
-  let sel = null; const ring = new T.Mesh(new T.RingGeometry(1, 1.08, 48), new T.MeshBasicMaterial({color:0x0b8a63, side:T.DoubleSide})); ring.rotation.x = -Math.PI/2; ring.visible = false; scene.add(ring);
-  const showSel = () => { ring.visible = !!sel; if (!sel) return; const [w,d] = sel.userData.base, s = sel.userData.t.pin.s||1, r = Math.hypot(w,d)*s/2+120; ring.scale.set(r,r,r); ring.position.set(sel.position.x, 6, sel.position.z);
-    const e = entRec(sel.userData.t); msg.textContent = String(e.icsName||e.name||"Item").split(",")[0]+" · "+Math.round(w*s)+" × "+Math.round(d*s)+" mm. Drag to move, twist to turn, pinch to resize. Tap the floor to let go."; };
-  // camera on a sphere round the room centre
-  const span = Math.max(...poly.map(([x,z]) => Math.hypot(x-cx, z-cz)));
-  Object.assign(sun.shadow.camera, {left:-span-1500, right:span+1500, top:span+1500, bottom:-span-1500, near:100, far:20000}); sun.shadow.camera.updateProjectionMatrix();
-  const C = {th: 0.5, ph: 0.62, r: span*2.4};
-  const aim = () => { C.ph = Math.min(1.45, Math.max(0.12, C.ph)); C.r = Math.min(span*8, Math.max(800, C.r));
-    cam.position.set(C.r*Math.sin(C.ph)*Math.sin(C.th), C.r*Math.cos(C.ph), C.r*Math.sin(C.ph)*Math.cos(C.th)); cam.lookAt(0, 300, 0); };
-  const size = () => { const w = ov.clientWidth, h = ov.clientHeight - 56; ren.setSize(w, h, false); cvs.style.width = w+"px"; cvs.style.height = h+"px"; cam.aspect = w/h; cam.updateProjectionMatrix(); };
-  let raf = 0; const loop = () => { ren.render(scene, cam); raf = requestAnimationFrame(loop); };
-  size(); aim(); loop(); addEventListener("resize", size, {once:true});
-  const ray = new T.Raycaster(), ndc = (e) => { const r = cvs.getBoundingClientRect(); return new T.Vector2((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1); };
-  const pick = e => { ray.setFromCamera(ndc(e), cam); const h = ray.intersectObjects(items, true)[0]; if (!h) return null; let o = h.object; while (o && !o.userData.t) o = o.parent; return o; };
-  const onFloor = e => { ray.setFromCamera(ndc(e), cam); const p = new T.Vector3(); return ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0), 0), p) ? p : null; };
-  const pts = new Map(); let G = null;
-  cvs.addEventListener("pointerdown", e => { try { cvs.setPointerCapture(e.pointerId); } catch(x) {} pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pts.size===1) { const hit = pick(e); G = {one:true, x:e.clientX, y:e.clientY, th:C.th, ph:C.ph, moved:0, hit, drag: hit && hit===sel}; }
-    else if (pts.size===2) { const [a,c] = [...pts.values()]; G = {two:true, d0:Math.hypot(a[0]-c[0],a[1]-c[1])||1, a0:Math.atan2(c[1]-a[1],c[0]-a[0]), my:(a[1]+c[1])/2, ph:C.ph, r:C.r,
-      s0: sel ? (sel.userData.t.pin.s||1) : 1, r0: sel ? (sel.userData.t.pin.r||0) : 0}; } });
-  cvs.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !G) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (G.two && pts.size>=2) { const [a,c] = [...pts.values()], d = Math.hypot(a[0]-c[0],a[1]-c[1]), my = (a[1]+c[1])/2;
-      if (sel) { let s = Math.min(4, Math.max(0.25, G.s0*d/G.d0)); if (Math.abs(s-1)<0.06) s = 1; const p = sel.userData.t.pin; if (s===1) delete p.s; else p.s = +s.toFixed(2);
-        let deg = G.r0 + (Math.atan2(c[1]-a[1],c[0]-a[0]) - G.a0)*180/Math.PI; deg = ((deg%360)+360)%360; const sn = Math.round(deg/45)*45; p.r = Math.abs(deg-sn)<6 ? sn%360 : Math.round(deg); place(sel); showSel(); }
-      else { C.r = G.r*G.d0/d; C.ph = G.ph - (my-G.my)*0.006; aim(); } return; }
-    if (!G.one) return; const dx = e.clientX-G.x, dy = e.clientY-G.y; G.moved = Math.max(G.moved, Math.hypot(dx,dy));
-    if (G.drag && G.moved>4) { const f = onFloor(e); if (!f) return; let x = (f.x+cx)*PLAN_PER_MM/Wp, y = (f.z+cz)*PLAN_PER_MM/Hp; const q = clampIn(b, x, y); if (q) { [x,y] = q; msg.textContent = "Kept inside "+room+"."; }
-      const p = sel.userData.t.pin; p.x = +x.toFixed(5); p.y = +y.toFixed(5); delete p.auto; place(sel); showSel(); return; }
-    if (!G.drag) { C.th = G.th - dx*0.008; C.ph = G.ph - dy*0.006; aim(); } });
-  const up = e => { pts.delete(e.pointerId); if (!G) return; if (pts.size) return;
-    if (G.one && G.moved<6) { sel = G.hit || null; showSel(); if (!sel) msg.textContent = "Turn: one finger. Tilt: two fingers up or down. Zoom: pinch. Tap an item to pick it."; }
-    if ((G.drag && G.moved>4) || (G.two && sel)) saveEnt(sel.userData.t);
-    G = null; };
-  cvs.addEventListener("pointerup", up); cvs.addEventListener("pointercancel", up);
-  cvs.addEventListener("wheel", e => { e.preventDefault(); if (sel && e.shiftKey) { const p = sel.userData.t.pin; p.r = (((p.r||0) + (e.deltaY>0?15:-15))%360+360)%360; place(sel); showSel(); saveEnt(sel.userData.t); return; }
-    if (e.ctrlKey || e.altKey) { C.ph += e.deltaY*0.002; } else C.r *= e.deltaY>0 ? 1.1 : 0.9; aim(); }, {passive:false});
-}
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
 async function addAssetAt(o, room, plan, x, y){
   const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let key = null;
@@ -1487,7 +1349,7 @@ async function makeRoomAssets(room, counts, at){
     cur.roomNo = room; runLookups();
     pickItem(F.icsName ? "icsName" : ITEM_ART.key, o); runLookups();
     if (o.extra) { cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; }
-    if (spot) { const gap = Math.max(18, Math.max(...all.map(c => { const q = icsByCode(c); return q ? Math.max(...footprint({icsName:q.n})) : 500; }))*PLAN_PER_MM*1.1);   // real sizes, so the items do not sit on top of each other
+    if (spot) { const PLAN_PER_MM = ppm(spot.p), gap = Math.max(18, Math.max(...all.map(c => { const q = icsByCode(c); return q ? Math.max(...footprint({icsName:q.n})) : 500; }))*PLAN_PER_MM*1.1);   // real sizes, so the items do not sit on top of each other
       const dx = ((i%cols)-(cols-1)/2)*gap/W, dy = (Math.floor(i/cols)-(rows-1)/2)*gap/H;
       cur.loc = {p:spot.p, m:[at ? {t:"pin", x:at.x, y:at.y} : {t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
     if (lay && lay[i] && cur.loc) { const m = cur.loc.m[0]; m.x = +lay[i][0].toFixed(5); m.y = +lay[i][1].toFixed(5); if (lay[i][2]) m.r = lay[i][2]; }
@@ -1633,7 +1495,7 @@ function renderMap(form){
 
   const plans = el("div",{class:"opts mapplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"optb"+(p.id===mv.p?" on":""),onclick:()=>{ mv.p = p.id; mv.k = 0; renderForm(); }}, el("b",{text:p.short}), el("span",{class:"mpsub",text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")}))));
   const status = el("div",{class:"note mapmsg",role:"status",text:msg});
-  const tbtn = (id, label, icon) => el("button",{type:"button",class:"mtool"+(mv.tool===id?" on":""),"aria-pressed":mv.tool===id?"true":"false",onclick:()=>{ mv.tool = id; wrap.querySelectorAll(".mtool").forEach(b => { const on = b.dataset.t===id; b.classList.toggle("on",on); b.setAttribute("aria-pressed",on?"true":"false"); }); cv.style.cursor = id==="move" ? "grab" : "crosshair"; },"data-t":id}, icon, el("span",{text:label}));
+  const tbtn = (id, label, icon) => el("button",{type:"button",class:"mtool"+(mv.tool===id?" on":""),"aria-pressed":mv.tool===id?"true":"false",onclick:()=>{ mv.tool = id; if (id==="scale") { mv.sc = []; status.textContent = "Tap one end of something you know the length of, then the other end. "+(SCALES[mv.p] ? "This plan was measured before; doing it again replaces that." : "Until you do this, item sizes use an estimated scale."); } wrap.querySelectorAll(".mtool").forEach(b => { const on = b.dataset.t===id; b.classList.toggle("on",on); b.setAttribute("aria-pressed",on?"true":"false"); }); cv.style.cursor = id==="move" ? "grab" : "crosshair"; },"data-t":id}, icon, el("span",{text:label}));
   const ico = d => { const s = document.createElement("span"); s.className = "mi"; s.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'; return s; };
   const cv = el("canvas",{class:"mapcv","aria-label":"AFM plan "+planName(mv.p)+". Pinch to zoom, drag to move."});
   const full = el("button",{type:"button",class:"mtool",title:"Full screen",onclick:()=>{ wrap.classList.toggle("full"); document.body.classList.toggle("mapfull", wrap.classList.contains("full")); full.lastChild.textContent = wrap.classList.contains("full") ? "Close" : "Full"; }}, ico('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), el("span",{text:"Full"}));
@@ -1641,11 +1503,9 @@ function renderMap(form){
     tbtn("move","Move",ico('<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>')),
     tbtn("pin","Pin",ico('<path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>')),
     tbtn("draw","Draw",ico('<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/>')),
+    tbtn("scale","Scale",ico('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>')),
     el("button",{type:"button",class:"mtool",onclick:()=>{ if (!hasMarks(cur)) return; cur.loc.m.pop(); changed("Last mark removed."); }}, ico('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), el("span",{text:"Undo"})),
     el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
-    el("button",{type:"button",class:"mtool",title:"3D room",onclick:()=>{ const rm = (mv.sel && roomOfKey(mv.sel)) || (cur && cur.roomNo) || ""; const b = BOUNDS[rm];
-      if (!b || b.p!==mv.p) return toast(rm ? "No room outline for "+rm+" on this plan yet." : "Pick the room first: type its room number on the Where step.");
-      open3D(rm, b, entOf, saveEnt, () => draw()); }}, ico('<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/>'), el("span",{text:"3D"})),
     full);
   const wrap = el("div",{class:"mapwrap"}, tools, cv);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
@@ -1707,6 +1567,9 @@ function renderMap(form){
     drawGroups(all);
     if (hasMarks(cur) && cur.loc.p===mv.p) { marks({m:cur.loc.m.filter(m => m.t==="path")}, "#e0383e", 1, "", true, "");
       const c = locCentre(cur.loc); if (c && cur.loc.m.some(m => m.t==="pin")) symbol(arcEntry(cur), "#e0383e", 1, mv.tx+c[0]*W()*mv.k, mv.ty+c[1]*H()*mv.k, 19, true); }
+    if (mv.tool==="scale" && mv.sc && mv.sc.length) { ctx.save(); ctx.strokeStyle = "#e07b00"; ctx.fillStyle = "#e07b00"; ctx.lineWidth = 3;
+      const sp = mv.sc.map(([x,y]) => [mv.tx+x*W()*mv.k, mv.ty+y*H()*mv.k]); ctx.beginPath(); sp.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.stroke();
+      sp.forEach(([x,y]) => { ctx.beginPath(); ctx.arc(x,y,6,0,7); ctx.fill(); }); ctx.restore(); }
     if (stroke && stroke.length>1) { ctx.strokeStyle = "#e0383e"; ctx.lineWidth = 3; ctx.beginPath(); stroke.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.stroke(); }
     if (flash && Date.now()-flash[2] < 2500) { const sx = mv.tx+flash[0]*W()*mv.k, sy = mv.ty+flash[1]*H()*mv.k, t = (Date.now()-flash[2])/2500;
       ctx.strokeStyle = "rgba(255,170,0,"+(1-t)+")"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sx, sy, 14+30*t, 0, 7); ctx.stroke(); draw(); }
@@ -1716,7 +1579,7 @@ function renderMap(form){
   let hits = [];
   function symbol(e, col, alpha, x, y, R, label){
     const pin = e.loc.m.find(m => m.t==="pin"), ang = ((pin && pin.r) || 0)*Math.PI/180, sel = mv.sel===e.key;
-    const [fw, fd] = footprint(e), sc = (pin && pin.s) || 1, pw = fw*sc*PLAN_PER_MM*mv.k, pd = fd*sc*PLAN_PER_MM*mv.k, real = Math.max(pw, pd) >= R*2.2, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
+    const [fw, fd] = footprint(e), sc = (pin && pin.s) || 1, pw = fw*sc*ppm(mv.p)*mv.k, pd = fd*sc*ppm(mv.p)*mv.k, real = Math.max(pw, pd) >= R*2.2, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
     ctx.save(); ctx.globalAlpha = alpha;
     let hx = 0, hy = 0;
     if (sel) { hx = x + Math.sin(ang)*(Re+24); hy = y - Math.cos(ang)*(Re+24);
@@ -1841,6 +1704,13 @@ function renderMap(form){
     if (h && h.fan) { mv.fan = new Set(h.fan); status.textContent = h.fan.length+" assets at this spot. Tap one to select it, or tap the middle to close."; return draw(); }
     if (h && h.close) { mv.fan = null; return draw(); }
     if (tap && mv.sel) { mv.sel = null; showSel(); draw(); if (mv.tool!=="pin") return; }
+    if (mv.tool==="scale" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return;
+      mv.sc = (mv.sc && mv.sc.length===1) ? [mv.sc[0], [x,y]] : [[x,y]]; draw();
+      if (mv.sc.length===1) { status.textContent = "Now tap the other end."; return; }
+      const d = Math.hypot((mv.sc[1][0]-mv.sc[0][0])*W(), (mv.sc[1][1]-mv.sc[0][1])*H()); const now = Math.round(d/ppm(mv.p));
+      const v = await askLength(now); mv.sc = []; draw(); if (!v) { status.textContent = scaleNote(mv.p); return; }
+      SCALES[mv.p] = {v: d/v, at:new Date().toISOString(), by:whoAmI()}; await Store.setKV("scales", SCALES).catch(()=>{});
+      status.textContent = "Scale saved for "+planName(mv.p)+". Item sizes now match it."; draw(); return; }
     if (mv.tool==="pin" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return; await addMark({t:"pin", x:+x.toFixed(5), y:+y.toFixed(5)}); mv.sel = cur.key; showSel(); return; }
     if (mv.tool==="move" && tap) { if (mv.fan) { mv.fan = null; draw(); }
       if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
@@ -2023,7 +1893,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1607";
+const PACK_VERSION = "2026-12-07-1642";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3015,6 +2885,17 @@ function deleteSheet(title, what, onPlan){
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(null); } }); obs.observe($("sheets"),{childList:true});
   });
 }
+const scaleNote = p => SCALES[p] ? "Scale measured on this plan: 1 m = "+Math.round(SCALES[p].v*1000)+" plan units." : "Item sizes use an estimated scale. To make them exact, tap Scale, then both ends of something you know the length of.";
+function askLength(now){
+  return new Promise(res => { let done = false;
+    openSheet("How long is that line?", (body, c) => {
+      const inp = el("input",{type:"number",inputmode:"numeric",placeholder:"Length in mm",style:"font-size:22px;min-height:56px"});
+      const ok = () => { const v = +inp.value; if (!(v>=100 && v<=100000)) { inp.focus(); return; } done = true; c(); res(v); };
+      body.append(el("p",{style:"margin:0 0 8px",text:"Type the real length in millimetres. With the current scale it measures about "+now+" mm."}),
+        el("div",{class:"note",style:"margin-bottom:8px",text:"Use something you know: a measured room width, a wall, or a standard door opening (single doors are usually about 900 mm clear). Longer is more accurate."}),
+        inp, el("div",{class:"row2",style:"margin-top:12px"}, el("button",{type:"button",class:"btn",text:"Cancel",onclick:()=>{ done = true; c(); res(0); }}), el("button",{type:"button",class:"btn primary",text:"Save scale",onclick:ok})));
+      setTimeout(() => inp.focus(), 200); });
+    const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(0); } }); obs.observe($("sheets"),{childList:true}); }); }
 function confirmSheet(title, msg, yes, danger){
   return new Promise(res => { let done = false;
     const close = openSheet(title, (body, c) => { body.append(el("p",{text:msg,style:"margin:0"}),
@@ -3293,7 +3174,7 @@ async function doBackup(btn, status){
       for (const p of r.photos||[]) { if (status) status.textContent = "Adding photo "+(++n)+" of "+total+"…";
         const b = await Store.photoBlob(p); if (!b) { lost++; continue; } const name = "photos/"+c.key+"_"+c.photoFiles.length+".jpg"; zip.file(name, b); c.photoFiles.push(name); }
       delete c.photos; recs.push(c); }
-    zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, made:stamp, records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, by:whoAmI()}));
+    zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, made:stamp, records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES, by:whoAmI()}));
     if (status) status.textContent = "Packing…";
     const blob = await zip.generateAsync({type:"blob",compression:"STORE",mimeType:"application/zip"});
     const name = winSafe(TEXT.appName,60)+" - backup "+today()+" "+new Date().toTimeString().slice(0,5).replace(":","")+".zip";
@@ -3316,6 +3197,7 @@ async function doRestore(file, status){
       MV_ARC = (await arcGet()).filter(e => !(all[e.key] && String(all[e.key]) >= String(e.at||""))); await Store.setKV("marksArc", MV_ARC);
       for (const r of records) if (all[r.key] && String(all[r.key]) >= String(r.updatedAt||"") && hasMarks(r)) { r.loc = {p:r.loc.p||"", m:[], off:true}; await Store.put(r); offs++; } }
     if (Object.keys(ga).length) { const g = await goneGet("assets"); for (const [k,t] of Object.entries(ga)) if (String(g[k]||"") < t) g[k] = t; await Store.setKV("gone:assets", g); }
+    if (data.scales) { let ch = 0; for (const [k,v] of Object.entries(data.scales)) if (v && v.v && (!SCALES[k] || String(SCALES[k].at||"") < String(v.at||""))) { SCALES[k] = v; ch++; } if (ch) await Store.setKV("scales", SCALES).catch(()=>{}); }
     if (Array.isArray(data.marks)) await arcMerge(data.marks).catch(()=>0);
     const goneHere = await goneGet("assets");
     for (const c of data.records||[]) {
