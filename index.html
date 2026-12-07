@@ -255,6 +255,30 @@ body.mapfull{overflow:hidden}
 .rart{flex:0 0 44px;width:44px;height:44px;display:flex} .rart svg{width:44px;height:44px}
 .rname{flex:1} .rcount{font-size:19px;white-space:nowrap} .rplus{font-size:26px;font-weight:400;opacity:.6}
 .rminus{flex:0 0 56px;border:1.5px solid var(--line);border-radius:14px;background:var(--sunk);font:700 26px/1 inherit;color:var(--ink)}
+/* ---------- computer layout: list on the left, the open asset on the right ---------- */
+body.desk{display:grid;grid-template-columns:minmax(380px,30%) 1fr;height:100vh;overflow:hidden}
+.desk #view-list,.desk #view-edit,.desk #view-empty{height:100vh;overflow:auto;position:relative;min-width:0}
+.desk #view-list{border-right:1px solid var(--line);background:var(--sunk)}
+.desk #view-list .wrap{max-width:none;padding:0 18px}
+.desk #view-edit .wrap{max-width:1040px}
+.desk .bar{position:sticky;bottom:0;padding:12px 0 16px}
+.desk .cards{padding-bottom:24px}
+.desk .card{box-shadow:none;border:1px solid var(--line);border-left-width:4px;cursor:pointer;transition:background .12s}
+.desk .card:hover{background:var(--accent-soft)}
+.desk .card.open{outline:3px solid var(--accent);outline-offset:-1px;background:var(--accent-soft)}
+.desk .card .thumb{width:60px;height:60px}
+.desk .stats{gap:8px} .desk .stat{padding:10px 12px}
+.desk #view-empty{display:grid;place-items:center}
+.desk #view-empty[hidden]{display:none}
+.emptypane{text-align:center;max-width:420px;padding:24px} .emptypane img{border-radius:16px;margin-bottom:12px} .emptypane h2{font-size:26px;margin-bottom:6px} .emptypane p{color:var(--muted);margin-bottom:18px}
+.desk .mapcv{height:max(420px,calc(100vh - 330px))}
+.desk .scrim{align-items:center}
+.desk .sheet{border-radius:20px;max-height:86vh;max-width:680px;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+.desk .btn:hover,.desk .optb:hover,.desk .iconb:hover,.desk .mtool:hover{filter:brightness(.96)}
+.desk .btn,.desk .optb,.desk .mtool,.desk .card{cursor:pointer}
+.desk .mapcv{cursor:grab}
+.desk .bar .btn{flex:0 1 auto;min-width:150px} .desk .bar .wrap{justify-content:flex-end}
+.desk #view-list .bar .wrap{justify-content:stretch} .desk #view-list .bar .btn{flex:1;min-width:0}
 .ydot{width:14px;height:14px;border-radius:50%;background:var(--warn);flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){#form.slide-r,#form.slide-l,.qcard.in-r,.qcard.in-l,.qcard.shake{animation:none}}
 select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -412,6 +436,7 @@ select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12
   </div></div>
 </div>
 
+<div id="view-empty" hidden><div class="emptypane"><img src="icon-192.png" alt="" width="72" height="72"><h2>Pick an asset on the left</h2><p>Or add a new one: one asset, or a whole room at a time.</p><button type="button" class="btn primary" id="btn-add2">Add asset</button></div></div>
 <div id="view-edit" hidden>
   <header class="top"><div class="wrap row">
     <button type="button" class="iconb" id="btn-back" aria-label="Back to the list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -1260,7 +1285,15 @@ async function arcMerge(list){ const a = (await arcGet()).slice(); let n = 0;
     let i = a.findIndex(x => x.key===e.key); if (i<0 && e.id) i = a.findIndex(x => x.id && lkNorm(x.id)===lkNorm(e.id));   // same asset in two batches: keep the newer mark
     if (i<0) { a.push(e); n++; } else if (String(e.at||"") >= String(a[i].at||"")) a[i] = e; }
   MV_ARC = a; await Store.setKV("marksArc", a); return n; }
-const arcAdd = list => arcMerge(list.filter(hasMarks).map(arcEntry)).catch(() => 0);
+const arcAdd = list => arcMerge(list.map(r => { if (r.loc && r.loc.off) return null; if (hasMarks(r)) return arcEntry(r);
+    const sp = roomSpot(r.roomNo); return sp ? arcEntry(Object.assign({}, r, {loc:{p:sp.p, m:[{t:"pin", x:sp.x, y:sp.y, auto:1}]}})) : null; }).filter(Boolean)).catch(() => 0);
+async function arcRemove(keys){ const ks = new Set(keys); MV_ARC = (await arcGet()).filter(a => !ks.has(a.key)); await Store.setKV("marksArc", MV_ARC); }
+// take an asset off the plans (the asset itself stays in the list)
+async function offPlan(key){
+  const r = records.find(x => x.key===key);
+  if (r) { r.loc = {p:(r.loc && r.loc.p) || "", m:[], off:true}; r.updatedAt = new Date().toISOString(); await Store.put(r); }
+  else await arcRemove([key]);
+}
 
 // A hand-drawn loop that is nearly a circle, square or rectangle becomes that shape; a nearly straight stroke becomes a line
 function tidyShape(p){
@@ -1300,7 +1333,7 @@ function renderMap(form){
   // a pin from the room number, until the person places their own
   let msg = "";
   const spot = roomSpot(cur.roomNo), onlyAuto = hasMarks(cur) && cur.loc.m.every(m => m.auto);
-  if (spot && (!hasMarks(cur) || (onlyAuto && (cur.loc.p!==spot.p || cur.loc.m[0].x!==spot.x || cur.loc.m[0].y!==spot.y)))) {
+  if (spot && !(cur.loc && cur.loc.off) && (!hasMarks(cur) || (onlyAuto && (cur.loc.p!==spot.p || cur.loc.m[0].x!==spot.x || cur.loc.m[0].y!==spot.y)))) {
     cur.loc = {p:spot.p, m:[{t:"pin",x:spot.x,y:spot.y,auto:1}]}; dirty = true; }
   if (hasMarks(cur) && cur.loc.m.every(m => m.auto)) msg = "Placed in room "+(spot ? spot.c : cur.roomNo)+" from the room number. Drag the "+itemWord()+" to its spot.";
   else if (!hasMarks(cur)) msg = cur.roomNo && planForRoom(cur.roomNo) ? "Room "+cur.roomNo+" was not found on the plan. Zoom in to find it, then tap Pin and tap the spot." : "Pick the plan, then tap Pin and tap where the asset is. Or tap Draw to circle it.";
@@ -1336,11 +1369,12 @@ function renderMap(form){
     panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:()=>{ if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); }}, "Done placing: show the room list")); }
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
   const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
-  imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { const n = await importMarks(f); toast(n ? n+" earlier mark(s) added to the plans." : "No new marks in that file."); draw(); } catch(e) { toast("That file has no marks from this app."); } };
+  imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { importMarks.gone = 0; const n = await importMarks(f); const g = importMarks.gone||0;
+      toast([n ? n+" earlier mark(s) added to the plans." : "", g ? g+" removed (deleted in that PDF)." : "", !n && !g ? "No new marks in that file." : ""].filter(Boolean).join(" ")); draw(); } catch(e) { toast("That file has no marks from this app."); } };
   panel.append(plans, status, wrap,
     el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, dl, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")), pinHere,
     el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
-    el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Add marks from an earlier plan PDF"), imp);
+    el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Bring in marks from a plan PDF"), imp);
 
   const ctx = cv.getContext("2d"); let P = null, raf = 0, flash = null, cw = 0, ch = 0, dpr = 1;
   const W = () => (P ? P.h.w : 2384), H = () => (P ? P.h.h : 3370);
@@ -1461,7 +1495,15 @@ function renderMap(form){
     if (tap && mv.tool!=="draw") { const h = tapHit(e.offsetX, e.offsetY);
       if (h && h.fan) { mv.fan = new Set(h.fan); status.textContent = h.fan.length+" assets at this spot. Tap one to see it, or tap the middle to close."; return draw(); }
       if (h && h.close) { mv.fan = null; return draw(); }
-      if (h && h.e && mv.tool==="move") { const x = h.e; status.textContent = [x.id || x.serial || "No ID", x.icsName || x.name, x.room ? "room "+x.room : ""].filter(Boolean).join(" · "); return; }
+      if (h && h.e && mv.tool==="move") { const x = h.e, live = records.some(r => r.key===x.key);
+        openSheet(String(x.icsName || x.name || "Asset").split(",")[0], (body, close) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(x.icsName || x.name);
+          body.append(el("div",{style:"display:flex;gap:12px;align-items:center"}, art, el("div",{style:"font-size:17px;line-height:1.4"},
+            el("b",{text:x.icsName || x.name || "Asset"}), el("div",{text:[x.id ? "Asset ID "+x.id : "", x.ics, x.room ? "Room "+x.room : ""].filter(Boolean).join(" · ")}),
+            el("div",{class:"note",text: live ? "In your list on this phone." : "From an earlier batch (no longer in your list)."}))),
+            el("button",{type:"button",class:"btn danger block",onclick:async()=>{ close(); await offPlan(x.key); mv.fan = null; status.textContent = "Removed from the plan."; draw(); }}, "Remove from the plan"),
+            live ? el("div",{class:"note",text:"The asset stays in your list; only its spot is taken off the plans."}) : "",
+            el("button",{type:"button",class:"btn block",text:"Close",onclick:close})); });
+        return; }
       if (!h && mv.fan && mv.tool==="move") { mv.fan = null; draw(); } }
     if (mv.tool==="move" && tap) { if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", e => { pts.delete(e.pointerId); g = null; stroke = null; draw(); });
@@ -1508,7 +1550,7 @@ async function planPdfs(){
   const COL = {ipu:rgb(0.11,0.38,0.78), emd:rgb(0.8,0.13,0.15), mat:rgb(0.55,0.2,0.66)}, OLD = rgb(0.5,0.54,0.58);
   const keys = new Set(records.map(r => r.key)), ids = new Set(records.map(r => lkNorm(r.id)).filter(Boolean)), items = [];
   records.forEach((r,i) => { let loc = hasMarks(r) ? r.loc : null, room = false;
-    if (!loc) { const s = roomSpot(r.roomNo); if (s) { loc = {p:s.p, m:[{t:"pin",x:s.x,y:s.y,auto:1}]}; room = true; } }
+    if (!loc && !(r.loc && r.loc.off)) { const s = roomSpot(r.roomNo); if (s) { loc = {p:s.p, m:[{t:"pin",x:s.x,y:s.y,auto:1}]}; room = true; } }
     if (loc) items.push({e:arcEntry(Object.assign({}, r, {loc})), n:String(i+1).padStart(3,"0"), live:true, room}); });
   (await arcGet()).filter(a => !keys.has(a.key) && !(a.id && ids.has(lkNorm(a.id))) && a.loc && a.loc.m && a.loc.m.length).forEach((a,i) => items.push({e:a, n:"E"+(i+1), live:false}));
   const out = [];
@@ -1517,7 +1559,7 @@ async function planPdfs(){
     const doc = await PDFDocument.load(await Maps.file(p.id,"pdf")), page = doc.getPage(0), {width:PW, height:PH} = page.getSize();
     const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
     // where each symbol goes: assets closer than a symbol's width are spread on a ring around their spot, each with a line to it
-    const place = new Map(), groups = [];
+    const place = new Map(), groups = [], jobs = [], sym = await PDFDocument.create(), sFont = await sym.embedFont(StandardFonts.Helvetica), sBold = await sym.embedFont(StandardFonts.HelveticaBold);
     for (const it of on) { const c = locCentre(it.e.loc); if (!c) continue; const x = c[0]*PW, y = PH - c[1]*PH;
       const g = groups.find(g => Math.hypot(g.x-x, g.y-y) < 17); if (g) { g.items.push({it,x,y}); const n = g.items.length; g.x += (x-g.x)/n; g.y += (y-g.y)/n; } else groups.push({x, y, items:[{it,x,y}]}); }
     for (const g of groups) { const n = g.items.length;
@@ -1529,27 +1571,29 @@ async function planPdfs(){
         page.drawSvgPath("M"+m.pts.map(([x,y]) => (x*PW).toFixed(1)+" "+(y*PH).toFixed(1)).join(" L"), {x:0, y:PH, borderColor:col, borderWidth:it.live ? 1.6 : 1.1, borderOpacity:it.live ? 1 : 0.7}),
         page.drawText(pdfSafe(it.n), {x:m.pts[0][0]*PW+2, y:PH-m.pts[0][1]*PH+2, size:5, font:bold, color:col});
       const pl = place.get(it); if (!pl) continue; const {px, py} = pl;
-      if (pl.ax!=null) { page.drawLine({start:{x:pl.ax, y:pl.ay}, end:{x:px, y:py}, thickness:0.6, color:col, opacity:0.85}); page.drawCircle({x:pl.ax, y:pl.ay, size:1.4, color:col}); }
-      page.drawCircle({x:px, y:py, size:8.5, color:rgb(1,1,1), borderColor:col, borderWidth:1.1, opacity:0.95});
-      for (const d of artPaths(e.icsName || e.name)) page.drawSvgPath(d, {x:px-6, y:py+6, scale:12/48, borderColor:col, borderWidth:2});
       const l1 = pdfSafe(it.n+"  "+(e.id || e.serial || String(e.icsName || e.name || "Item").split(",")[0]).slice(0,30)), l2 = pdfShort([e.ics, e.icsName || e.name].filter(Boolean).join(" "), 40);
-      const w = Math.max(bold.widthOfTextAtSize(l1, 5.5), font.widthOfTextAtSize(l2, 4));
+      const w = Math.max(sBold.widthOfTextAtSize(l1, 5.5), sFont.widthOfTextAtSize(l2, 4));
       const lx = pl.left ? px-10-w-3 : px+10;   // labels on a ring point outwards, so they do not cover each other
-      page.drawRectangle({x:lx, y:py-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
-      page.drawText(l1, {x:lx+1.5, y:py+1, size:5.5, font:bold, color:col}); page.drawText(l2, {x:lx+1.5, y:py-5, size:4, font, color:rgb(0.12,0.12,0.12)});
+      const xs0 = [px-10, lx, pl.ax!=null ? pl.ax-2 : px], xs1 = [px+10, lx+w+3, pl.ax!=null ? pl.ax+2 : px], ys0 = [py-10, pl.ay!=null ? pl.ay-2 : py], ys1 = [py+10, pl.ay!=null ? pl.ay+2 : py];
+      const x0 = Math.min(...xs0), x1 = Math.max(...xs1), y0 = Math.min(...ys0), y1 = Math.max(...ys1);
+      const sp2 = sym.addPage([x1-x0, y1-y0]), X = v => v-x0, Y = v => v-y0;
+      if (pl.ax!=null) { sp2.drawLine({start:{x:X(pl.ax), y:Y(pl.ay)}, end:{x:X(px), y:Y(py)}, thickness:0.6, color:col, opacity:0.85}); sp2.drawCircle({x:X(pl.ax), y:Y(pl.ay), size:1.4, color:col}); }
+      sp2.drawCircle({x:X(px), y:Y(py), size:8.5, color:rgb(1,1,1), borderColor:col, borderWidth:1.1, opacity:0.95});
+      for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, {x:X(px)-6, y:Y(py)+6, scale:12/48, borderColor:col, borderWidth:2});
+      sp2.drawRectangle({x:X(lx), y:Y(py)-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
+      sp2.drawText(l1, {x:X(lx)+1.5, y:Y(py)+1, size:5.5, font:sBold, color:col}); sp2.drawText(l2, {x:X(lx)+1.5, y:Y(py)-5, size:4, font:sFont, color:rgb(0.12,0.12,0.12)});
       // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
       const note = pdfSafe(["Item: "+(e.icsName || e.name || "-"), "Asset ID: "+(e.id||"-"), "dRofus code: "+(e.ics||"-"), "Asset name: "+(e.name||"-"), "Serial: "+(e.serial||"-"), "Room: "+(e.room||"-"),
         it.room ? "Placed at the room number" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
-      const R = 10, k = 0.5523*R, cr = [col.red, col.green, col.blue].map(v => v.toFixed(3)).join(" ");
-      const ring = `q ${cr} RG 1.2 w ${R} ${2*R-0.6} m ${R+k} ${2*R-0.6} ${2*R-0.6} ${R+k} ${2*R-0.6} ${R} c ${2*R-0.6} ${R-k} ${R+k} 0.6 ${R} 0.6 c ${R-k} 0.6 0.6 ${R-k} 0.6 ${R} c 0.6 ${R+k} ${R-k} ${2*R-0.6} ${R} ${2*R-0.6} c S Q`;
-      const ap = doc.context.register(doc.context.stream(ring, {Type:"XObject", Subtype:"Form", BBox:[0, 0, 2*R, 2*R]}));
-      const title = pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset");
-      const aRef = doc.context.nextRef(), pRef = doc.context.nextRef();
-      doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Circle", Rect:[px-R, py-R, px+R, py+R], Contents:PDFHexString.fromText(note), T:PDFHexString.fromText(title), Subj:PDFHexString.fromText(pdfSafe(e.icsName || e.name || "Asset")),
-        NM:PDFHexString.fromText(e.key), C:[col.red, col.green, col.blue], BS:{W:1.2}, F:4, AP:{N:ap}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(e.at||""))}));
-      doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[px+R, py-40, px+R+170, py+R+30], Parent:aRef, Open:false, F:28}));
-      page.node.addAnnot(aRef); page.node.addAnnot(pRef);
+      jobs.push({page, rect:[x0, y0, x1, y1], note, e, col, px, py, title:pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset")});
     }
+    // each symbol is a comment drawn from its own little picture: select it in any PDF editor and press Delete to take it off
+    if (jobs.length) { const embs = await doc.embedPdf(await sym.save(), jobs.map((_,i) => i));   // saved first so its fonts go along
+      jobs.forEach((j,i) => { const aRef = doc.context.nextRef(), pRef = doc.context.nextRef(), c = j.col;
+        doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Square", Rect:j.rect, Contents:PDFHexString.fromText(j.note), T:PDFHexString.fromText(j.title), Subj:PDFHexString.fromText(pdfSafe(j.e.icsName || j.e.name || "Asset")),
+          NM:PDFHexString.fromText(j.e.key), C:[c.red, c.green, c.blue], BS:{W:0}, F:4, AP:{N:embs[i].ref}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(j.e.at||""))}));
+        doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+10, j.py-40, j.px+180, j.py+40], Parent:aRef, Open:false, F:28}));
+        j.page.node.addAnnot(aRef); j.page.node.addAnnot(pRef); }); }
     // schedule
     let sp = null, y = 0; const rows = on.slice().sort((a,b) => (a.live===b.live ? 0 : a.live ? -1 : 1));
     const head = () => { sp = doc.addPage([1191, 842]); y = 790;
@@ -1574,7 +1618,12 @@ async function importMarks(file){
   let list = [];
   if (/\.pdf$/i.test(file.name) || file.type==="application/pdf") { await loadPdfLib();
     const doc = await PDFLib.PDFDocument.load(await file.arrayBuffer(), {updateMetadata:false}), v = doc.getInfoDict().lookup(PDFLib.PDFName.of("FFEMarks"));
-    if (!v) throw 0; list = JSON.parse(v.decodeText()); }
+    if (!v) throw 0; list = JSON.parse(v.decodeText());
+    const present = new Set(); for (const pg of doc.getPages()) { const an = pg.node.Annots(); if (!an) continue;
+      for (let i=0;i<an.size();i++) { const d = an.lookup(i); const nm = d && d.get && d.get(PDFLib.PDFName.of("NM")); if (nm && nm.decodeText) present.add(nm.decodeText()); } }
+    const gone = list.filter(e => e && !present.has(e.key)).map(e => e.key); list = list.filter(e => e && present.has(e.key));
+    for (const k of gone) await offPlan(k);   // deleted from the PDF in a PDF editor: take it off the plans here too
+    importMarks.gone = gone.length; }
   else { const j = JSON.parse(await file.text()); list = j.marks || j; }
   if (!Array.isArray(list)) throw 0;
   const keys = new Set(records.map(r => r.key)); return arcMerge(list.filter(e => e && !keys.has(e.key)));
@@ -1612,7 +1661,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1237";
+const PACK_VERSION = "2026-12-07-1247";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1797,7 +1846,14 @@ const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => Fr[k
 const short = (r, k) => defsOf(r).F[k].label.replace(/ \(.*\)$/,"").replace(/\?$/,"");
 const addText = (r, a) => "To add: "+a.slice(0,3).map(k => short(r,k)).join(", ")+(a.length>3 ? " +"+(a.length-3)+" more" : "");
 const needText = (r, m) => "Needs "+m.slice(0,2).map(k=>short(r,k).toLowerCase()).join(" and ")+(m.length>2?" and "+(m.length-2)+" more":"");
-function show(view){ $("view-bio").hidden = view!=="bio"; $("view-lock").hidden = view!=="lock"; $("view-list").hidden = view!=="list"; $("view-edit").hidden = view!=="edit"; window.scrollTo(0,0); }
+// On a computer (wide screen) the list stays on the left and the asset being worked on is on the right
+const DESK = matchMedia("(min-width: 1100px) and (pointer: fine), (min-width: 1280px)");
+function show(view){ const d = DESK.matches && (view==="list" || view==="edit"); document.body.classList.toggle("desk", d);
+  $("view-bio").hidden = view!=="bio"; $("view-lock").hidden = view!=="lock";
+  $("view-list").hidden = !(view==="list" || (d && view==="edit")); $("view-edit").hidden = view!=="edit"; $("view-empty").hidden = !(d && view==="list");
+  if (d) { $("view-edit").scrollTo(0,0); markOpen(); } else window.scrollTo(0,0); }
+function markOpen(){ document.querySelectorAll("#list .card").forEach(c => c.classList.toggle("open", !!(cur && c.dataset.key===cur.key))); }
+DESK.addEventListener && DESK.addEventListener("change", () => { const v = !$("view-edit").hidden ? "edit" : (!$("view-list").hidden || !$("view-empty").hidden) ? "list" : null; if (v) show(v); });
 
 /* ---------- list view ---------- */
 let query = "";
@@ -1813,7 +1869,7 @@ function holdToSelect(card, r){
   card.addEventListener("contextmenu", e => e.preventDefault());
   card.addEventListener("click", () => {
     if (held) { held = false; return; }
-    if (!selecting) return openEdit(r);
+    if (!selecting) return openFromList(r);
     if (picked.has(r.key)) picked.delete(r.key); else picked.add(r.key);
     if (!picked.size) selecting = false;
     renderList();
@@ -1825,7 +1881,7 @@ async function deletePicked(){
   const list = records.filter(r => picked.has(r.key)); if (!list.length) return;
   const nPhotos = list.reduce((a,r)=>a+(r.photos||[]).length,0), one = list.length===1;
   const name = one ? (list[0].name || [list[0].make,list[0].model].filter(Boolean).join(" ") || "This asset") : list.length+" assets";
-  if (!(await confirmSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : "")+" will be removed from this phone for good. Do this only after the export is safely on your PC.", "Delete", true))) return;
+  if (!(await confirmSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : "")+" will be removed from this phone for good. Their spots stay on the plan (in grey). Do this only after the export is safely on your PC.", "Delete", true))) return;
   await arcAdd(list); const left = [];
   for (const r of list) { try { await Store.del(r.key); for (const p of r.photos||[]) Store.delPhoto(p); } catch(e) { left.push(r.key); } }
   records = records.filter(r => !picked.has(r.key) || left.includes(r.key));
@@ -1857,7 +1913,7 @@ function renderList(){
     const thumb = (r.photos&&r.photos[0]) ? el("img",{class:"thumb",alt:"",loading:"lazy"}) : el("div",{class:"thumb",text:"No photo"});
     if (thumb.tagName==="IMG") Store.photoUrl(r.photos[0]).then(u => { if (u) thumb.src = u; });
     const loc = String(r.location||"").split("\\").filter(Boolean).slice(-2).join(" › ");
-    const card = el("button",{type:"button",class:"card"+(m.length?" todo":""),"aria-label":(r.name||"Unnamed asset")+". Press and hold to delete"},
+    const card = el("button",{type:"button",class:"card"+(m.length?" todo":"")+(cur && cur.key===r.key && !$("view-edit").hidden ? " open" : ""),"data-key":r.key,"aria-label":(r.name||"Unnamed asset")+". Press and hold to delete"},
       thumb,
       el("div",{class:"meta"},
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
@@ -1882,6 +1938,13 @@ function renderList(){
 
 /* ---------- edit view ---------- */
 let step = 0;
+// on a computer the list is visible while editing: keep the open asset's changes before opening another
+async function openFromList(r){
+  if (cur && dirty && !$("view-edit").hidden && cur.key!==r.key) {
+    const ok = await confirmSheet("Save this asset first?", "You have changes to "+(cur.name || "the open asset")+". They are saved, then the other asset opens.", "Save and open", false);
+    if (!ok) return; await saveCur(); $("sheets").replaceChildren(); }
+  openEdit(r);
+}
 function openEdit(rec){
   curIsNew = !rec; curAdded = []; aiFilled = new Set(); aiWhy = {}; specSugg = []; dirty = false; ocrCache.clear(); lkMine = new Set();
   if (rec) { cur = JSON.parse(JSON.stringify(rec)); if (!cur.tpl) cur.tpl = "building"; setTemplate(cur.tpl);
@@ -1920,7 +1983,7 @@ function stepState(i){
   if (fs.some(k => F[k].req && !String(cur[k]||"").trim())) return "need";
   return fs.some(k => String(cur[k]||"").trim()) ? "done" : "";
 }
-function goStep(i){ const d = i>step ? "r" : "l"; step = Math.max(0, Math.min(STEPS.length-1, i)); renderForm(); const f = $("form"); f.classList.remove("slide-r","slide-l"); void f.offsetWidth; f.classList.add("slide-"+d); window.scrollTo({top:0,behavior:"smooth"}); }
+function goStep(i){ const d = i>step ? "r" : "l"; step = Math.max(0, Math.min(STEPS.length-1, i)); renderForm(); const f = $("form"); f.classList.remove("slide-r","slide-l"); void f.offsetWidth; f.classList.add("slide-"+d); if (document.body.classList.contains("desk")) $("view-edit").scrollTo({top:0,behavior:"smooth"}); else window.scrollTo({top:0,behavior:"smooth"}); }
 function renderStepper(){
   $("stepper").style.gridTemplateColumns = "repeat("+STEPS.length+",1fr)"; $("stepper").classList.toggle("many", STEPS.length>7);
   $("stepper").replaceChildren(...STEPS.map((st,i) => { const state = stepState(i);
@@ -2825,7 +2888,7 @@ async function leaveEdit(){
   cur = null; dirty = false; clearDraft(); show("list");
 }
 async function deleteCur(){
-  if (!(await confirmSheet("Delete this asset?","The asset and its photos are removed for good.","Delete",true))) return;
+  if (!(await confirmSheet("Delete this asset?","The asset and its photos are removed from this phone for good. Its spot stays on the plan (in grey), so the plan PDFs keep it.","Delete",true))) return;
   await arcAdd([cur]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
   (cur.photos||[]).concat(cur._removed||[]).forEach(p=>Store.delPhoto(p));
   records = records.filter(r=>r.key!==cur.key); cur = null; dirty = false; clearDraft(); renderList(); show("list"); toast("Asset deleted.");
@@ -2944,7 +3007,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "7 Dec 2026, build 18";
+const APP_VERSION = "7 Dec 2026, build 19";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
@@ -3076,7 +3139,7 @@ function openHelp(){
 }
 
 /* ---------- wiring ---------- */
-$("btn-add").onclick = () => openAddChoice();
+$("btn-add").onclick = () => openAddChoice(); $("btn-add2").onclick = () => openAddChoice();
 $("btn-selcancel").onclick = endSelect; $("btn-seldel").onclick = deletePicked;
 $("btn-export").onclick = openExport;
 $("btn-help").onclick = openHelp;
