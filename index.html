@@ -1989,7 +1989,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-0800";
+const PACK_VERSION = "2026-12-08-0805";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3337,6 +3337,7 @@ async function doRestore(file, status, quiet){
    newest wins, so two people working in different rooms never overwrite each other. Nothing goes anywhere but that folder. */
 const kvGet = (k, d) => { try { return JSON.parse(localStorage.getItem(NS+k) || "null") ?? d; } catch(e) { return d; } };
 const kvSet = (k, v) => { try { localStorage.setItem(NS+k, JSON.stringify(v)); } catch(e) {} };
+const PLAN_FOLDER = "OneDrive - NSW Health Department \\ PMBH Redevelopment Project - General \\ PMBH Planning \\ FFE Working Group \\ FFE Plan", PLAN_FOLDER_SHORT = "FFE Working Group \\ FFE Plan";
 async function sendPlanUpdate(status){
   if (typeof JSZip==="undefined") return toast("Reload the app and try again.");
   const recs = records.map(r => { const c = JSON.parse(JSON.stringify(r)); delete c.photos; return c; });
@@ -3346,9 +3347,9 @@ async function sendPlanUpdate(status){
   const name = "Shared plan - "+winSafe(who,30)+" - "+today()+" "+new Date().toTimeString().slice(0,8).replace(/:/g,"")+".zip";
   const file = new File([blob], name, {type:"application/zip"});
   try { if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:name});
-      kvSet("plansent", new Date().toISOString()); if (status) status.textContent = "Sent. In the list, it should have gone to OneDrive, into the shared plan folder."; return; } } catch(e) { if (e && e.name==="AbortError") { if (status) status.textContent = "Not sent."; return; } }
+      kvSet("plansent", new Date().toISOString()); if (status) status.textContent = "Sent. Check it went into the FFE Plan folder in OneDrive."; return; } } catch(e) { if (e && e.name==="AbortError") { if (status) status.textContent = "Not sent."; return; } }
   await saveFile(name, blob); kvSet("plansent", new Date().toISOString());
-  if (status) status.textContent = "Saved as “"+name+"” (usually in Downloads). Move it into the shared plan folder in OneDrive.";
+  if (status) status.textContent = "Saved as “"+name+"” (usually in Downloads). Move it into the FFE Plan folder in OneDrive.";
 }
 async function getPlanUpdates(files, status){
   const done = kvGet("plangot", {}); let n = 0, items = 0, offs = 0, bad = 0, same = 0;
@@ -3363,13 +3364,13 @@ function sharedPlanCard(after){
   const inp = el("input",{type:"file",accept:".zip,application/zip",multiple:true,hidden:true});
   inp.onchange = async () => { const fs = [...inp.files]; inp.value = ""; if (fs.length) { await getPlanUpdates(fs, status); if (after) after(); } };
   return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
-    el("p",{text:"Everyone works on the same plan through one shared NSW Health OneDrive folder. Two people can do different rooms at the same time."}),
+    el("p",{text:"Everyone works on the same plan through one shared folder: "+PLAN_FOLDER_SHORT+". Two people can do different rooms at the same time."}),
     el("button",{type:"button",class:"btn primary block",text:"Send my updates to the shared folder",onclick:()=>sendPlanUpdate(status)}),
     el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Get everyone's updates",onclick:()=>inp.click()}), inp,
     el("details",{style:"margin-top:8px"}, el("summary",{text:"How"}), el("ol",{class:"steps",style:"margin-top:8px"},
-      el("li",{text:"Once: make a OneDrive folder for the team (for example “FFE shared plan”) and share it with everyone. Have the OneDrive app on the phone, signed in with your NSW Health account."}),
-      el("li",{text:"Send my updates: choose OneDrive in the list, then the shared folder, then Upload."}),
-      el("li",{text:"Get everyone's updates: tap Browse or the menu, choose OneDrive, open the shared folder and select all the files. Files already brought in are skipped."}),
+      el("li",{text:"The folder is "+PLAN_FOLDER+". Have the OneDrive app on the phone, signed in with your NSW Health account. On the phone, the folder is under Shared libraries (or Teams), in PMBH Redevelopment Project, Documents, General, PMBH Planning, FFE Working Group, FFE Plan."}),
+      el("li",{text:"Send my updates: choose OneDrive in the list, go to the FFE Plan folder, then Upload."}),
+      el("li",{text:"Get everyone's updates: tap Browse or the menu, choose OneDrive, open the FFE Plan folder and select all the files. Files already brought in are skipped."}),
       el("li",{text:"Each item keeps its newest version. Photos stay on the phone that took them; the plan spots and details are shared."}))),
     el("p",{class:"note",text:[sent ? "Last sent: "+sent.slice(0,16).replace("T"," ")+"." : "Not sent yet.", got ? "Last got: "+got.slice(0,16).replace("T"," ")+"." : ""].filter(Boolean).join(" ")}),
     status);
