@@ -1216,7 +1216,7 @@ async function makeRoomAssets(room, counts, at){
     const o = icsByCode(all[i]); if (!o) continue;
     let tid = ""; try { tid = localStorage.getItem(NS+"tpl")||""; } catch(e) {}
     setTemplate(tid); curIsNew = true; aiFilled = new Set(); aiWhy = {}; lkMine = new Set(); dirty = false;
-    cur = {key:newKey(), createdAt:new Date().toISOString(), photos:[], tpl:TPL.id, _room:batch};
+    cur = {key:newKey(), createdAt:new Date().toISOString(), by:whoAmI(), photos:[], tpl:TPL.id, _room:batch};
     for (const [k,v] of Object.entries(DEFAULTS)) if (F[k] && !cur[k]) cur[k] = v;
     cur.roomNo = room; runLookups();
     pickItem(F.icsName ? "icsName" : ITEM_ART.key, o); runLookups();
@@ -1257,6 +1257,7 @@ let MAPS = null, MV = null, MV_ARC = null;
 const Maps = {
   key:null, salt:"", plans:{}, wait:{},
   async keyFor(salt){ const h = Array.from(salt).join("."); if (this.key && this.salt===h) return this.key;
+    if (salt.every(b => !b)) { this.key = await contentKey(); this.salt = h; return this.key; }   // plans locked with the content key
     const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(cleanCode(savedCode())), "PBKDF2", false, ["deriveKey"]);
     this.key = await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"}, km, {name:"AES-GCM",length:256}, false, ["decrypt"]); this.salt = h; return this.key; },
   async file(id, kind){
@@ -1292,18 +1293,23 @@ const planName = id => { const p = MAPS && MAPS.plans.find(p => p.id===id); retu
 // Marks of assets that were deleted after export stay here, so the next batch draws on top of them (kept in backups too)
 const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", name:r.name||"", ics:r.icsCode||"", icsName:r.icsName||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
 async function arcGet(){ if (!MV_ARC) MV_ARC = (await Store.getKV("marksArc")) || []; return MV_ARC; }
-async function arcMerge(list){ const a = (await arcGet()).slice(); let n = 0;
+// "gone" lists: when an asset was deleted from a device, or a spot was taken off the plan, and when. They travel in the
+// phone/computer file, so a deleted asset does not come back and a spot taken off the plan stays off on the other device.
+async function goneGet(kind){ return (await Store.getKV("gone:"+kind).catch(()=>null)) || {}; }
+async function goneAdd(kind, keys, at){ const g = await goneGet(kind); at = at || new Date().toISOString(); for (const k of keys) if (String(g[k]||"") < at) g[k] = at; await Store.setKV("gone:"+kind, g); return g; }
+async function arcMerge(list){ const a = (await arcGet()).slice(), off = await goneGet("marks"); let n = 0;
   for (const e of list) { if (!e || !e.key || !e.loc || !e.loc.m || !e.loc.m.length) continue;
+    if (off[e.key] && String(off[e.key]) >= String(e.at||"")) continue;   // taken off the plan after this mark was made
     let i = a.findIndex(x => x.key===e.key); if (i<0 && e.id) i = a.findIndex(x => x.id && lkNorm(x.id)===lkNorm(e.id));   // same asset in two batches: keep the newer mark
     if (i<0) { a.push(e); n++; } else if (String(e.at||"") >= String(a[i].at||"")) a[i] = e; }
   MV_ARC = a; await Store.setKV("marksArc", a); return n; }
 const arcAdd = list => arcMerge(list.map(r => { if (r.loc && r.loc.off) return null; if (hasMarks(r)) return arcEntry(r);
     const sp = roomSpot(r.roomNo); return sp ? arcEntry(Object.assign({}, r, {loc:{p:sp.p, m:[{t:"pin", x:sp.x, y:sp.y, auto:1}]}})) : null; }).filter(Boolean)).catch(() => 0);
-async function arcRemove(keys){ const ks = new Set(keys); MV_ARC = (await arcGet()).filter(a => !ks.has(a.key)); await Store.setKV("marksArc", MV_ARC); }
+async function arcRemove(keys){ const ks = new Set(keys); await goneAdd("marks", keys); MV_ARC = (await arcGet()).filter(a => !ks.has(a.key)); await Store.setKV("marksArc", MV_ARC); }
 // take an asset off the plans (the asset itself stays in the list)
 async function offPlan(key){
   const r = records.find(x => x.key===key);
-  if (r) { r.loc = {p:(r.loc && r.loc.p) || "", m:[], off:true}; r.updatedAt = new Date().toISOString(); await Store.put(r); }
+  if (r) { r.loc = {p:(r.loc && r.loc.p) || "", m:[], off:true}; r.updatedAt = new Date().toISOString(); await Store.put(r); await goneAdd("marks", [key], r.updatedAt); }
   else await arcRemove([key]);
 }
 
@@ -1729,18 +1735,38 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1315";
+const PACK_VERSION = "2026-12-07-1320";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
   let r; try { r = await fetch("data.bin?v="+PACK_VERSION+(fresh ? "&r="+Date.now() : ""),{cache:fresh ? "reload" : "no-cache"}); } catch(e) { throw {code:"net"}; }
   if (!r.ok) throw {code:"net"};
-  const buf = new Uint8Array(await r.arrayBuffer()), salt = buf.slice(0,16), iv = buf.slice(16,28), ct = buf.slice(28);
-  const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(cleanCode(code)), "PBKDF2", false, ["deriveKey"]);
-  const key = await crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"}, km, {name:"AES-GCM",length:256}, false, ["decrypt"]);
-  let plain; try { plain = await crypto.subtle.decrypt({name:"AES-GCM",iv}, key, ct); } catch(e) { if (!fresh) return fetchPack(code, true); throw {code:"bad"}; }   // a stale copy kept on the phone: fetch it again once before saying no
+  const buf = new Uint8Array(await r.arrayBuffer());
+  let plain; try { plain = await openSlots(buf, code); } catch(e) { if (!fresh) return fetchPack(code, true); throw {code:"bad"}; }   // a stale copy kept on the phone: fetch it again once before saying no
   const p = JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
   p.packVersion = PACK_VERSION; return p;
+}
+// Each person has their own code. data.bin holds one "slot" per person: the content key and their name, locked with their code.
+const codeKey = async (code, salt) => crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"},
+  await crypto.subtle.importKey("raw", new TextEncoder().encode(cleanCode(code)), "PBKDF2", false, ["deriveKey"]), {name:"AES-GCM",length:256}, false, ["decrypt"]);
+const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u))), unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+const whoAmI = () => { try { return localStorage.getItem(NS+"who")||""; } catch(e) { return ""; } };
+async function openSlots(buf, code){
+  if (String.fromCharCode(...buf.slice(0,4))!=="FFE2") { const key = await codeKey(code, buf.slice(0,16)); return crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(16,28)}, key, buf.slice(28)); }   // older single-code file
+  const key = await codeKey(code, buf.slice(4,20)), n = buf[20]; let o = 21, got = null;
+  for (let i=0;i<n;i++) { const iv = buf.slice(o,o+12), len = (buf[o+12]<<8)|buf[o+13], ct = buf.slice(o+14,o+14+len); o += 14+len;
+    if (!got) try { got = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv}, key, ct))); } catch(e) {} }
+  if (!got) throw {code:"bad"};
+  try { localStorage.setItem(NS+"mk", got.k); localStorage.setItem(NS+"who", got.who||""); } catch(e) {}
+  const mk = await crypto.subtle.importKey("raw", unb64(got.k), "AES-GCM", false, ["decrypt"]);
+  return crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(o,o+12)}, mk, buf.slice(o+12));
+}
+// the content key that also opens the plans; fetched again from data.bin with the saved code if this phone does not have it yet
+async function contentKey(){
+  let k = ""; try { k = localStorage.getItem(NS+"mk")||""; } catch(e) {}
+  if (!k && savedCode()) { await fetchPack(savedCode()).then(p => Store.setKV("lists", p)).catch(() => 0); try { k = localStorage.getItem(NS+"mk")||""; } catch(e) {} }
+  if (!k) throw {code:"nokey"};
+  return crypto.subtle.importKey("raw", unb64(k), "AES-GCM", false, ["decrypt"]);
 }
 async function openPack(code){
   let p = await Store.getKV("lists"); if (p && p.fmt!==2) p = null;
@@ -1950,7 +1976,7 @@ async function deletePicked(){
   const nPhotos = list.reduce((a,r)=>a+(r.photos||[]).length,0), one = list.length===1;
   const name = one ? (list[0].name || [list[0].make,list[0].model].filter(Boolean).join(" ") || "This asset") : list.length+" assets";
   if (!(await confirmSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : "")+" will be removed from this phone for good. Their spots stay on the plan (in grey). Do this only after the export is safely on your PC.", "Delete", true))) return;
-  await arcAdd(list); const left = [];
+  await arcAdd(list); await goneAdd("assets", list.map(r => r.key)); const left = [];
   for (const r of list) { try { await Store.del(r.key); for (const p of r.photos||[]) Store.delPhoto(p); } catch(e) { left.push(r.key); } }
   records = records.filter(r => !picked.has(r.key) || left.includes(r.key));
   picked.clear(); selecting = false; renderList();
@@ -2019,7 +2045,7 @@ function openEdit(rec){
     for (const [k,w] of Object.entries(cur._auto||{})) { aiFilled.add(k); aiWhy[k] = w; lkMine.add(k); } if (cur.name && cur.name !== buildName(cur)) cur.nameManual = true; }
   else {
     let tid = ""; try { tid = localStorage.getItem(NS+"tpl")||""; } catch(e) {}
-    setTemplate(tid); cur = {key:newKey(), createdAt:new Date().toISOString(), photos:[], tpl:TPL.id};
+    setTemplate(tid); cur = {key:newKey(), createdAt:new Date().toISOString(), by:whoAmI(), photos:[], tpl:TPL.id};
     const last = records[records.length-1];
     if (last) for (const k of STICKY) if (last[k] && F[k]) { cur[k] = last[k]; (cur._carried = cur._carried||[]).push(k); }   // carried from the last asset: a new room number or asset ID can still change them
     if (F.org && !cur.org) cur.org = DEFAULT_ORG;
@@ -2781,7 +2807,7 @@ async function leaveEdit(){
 }
 async function deleteCur(){
   if (!(await confirmSheet("Delete this asset?","The asset and its photos are removed from this phone for good. Its spot stays on the plan (in grey), so the plan PDFs keep it.","Delete",true))) return;
-  await arcAdd([cur]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
+  await arcAdd([cur]); await goneAdd("assets", [cur.key]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
   (cur.photos||[]).concat(cur._removed||[]).forEach(p=>Store.delPhoto(p));
   records = records.filter(r=>r.key!==cur.key); cur = null; dirty = false; clearDraft(); renderList(); show("list"); toast("Asset deleted.");
 }
@@ -2826,9 +2852,9 @@ function buildWorkbook(tpl, withPhotos){
     ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!cols"] = tpl.headers.map(h => ({wch:Math.max(14,h.length+2)}));
   }
-  const log = [["Row","Asset ID","Name","Asset type","Service area","Asset label","Capacity / energy / utility","Make","Model name","Model number","Serial number","Photo files","Captured","Still missing"]];
-  mine.forEach(([r,i],n) => log.push([String(n+1), r.id||"", r.name||"", r.atype||"", r.area||"", r.label||"", r.cap||"", r.make||"", r.modelName||"", r.model||"", r.serial||"", withPhotos ? photoNames(r,i).map(x=>x).join("; ") : (r.photos||[]).length+" photo(s) in the app", (r.createdAt||"").slice(0,16).replace("T"," "), missing(r).map(k=>Ft[k].label).join(", ")]));
-  const ws2 = XLSX.utils.aoa_to_sheet(log); ws2["!cols"] = [8,14,34,24,16,14,20,18,18,22,22,44,18,22].map(w=>({wch:w}));
+  const log = [["Row","Asset ID","Name","Asset type","Service area","Asset label","Capacity / energy / utility","Make","Model name","Model number","Serial number","Photo files","Captured","Captured by","Still missing"]];
+  mine.forEach(([r,i],n) => log.push([String(n+1), r.id||"", r.name||"", r.atype||"", r.area||"", r.label||"", r.cap||"", r.make||"", r.modelName||"", r.model||"", r.serial||"", withPhotos ? photoNames(r,i).map(x=>x).join("; ") : (r.photos||[]).length+" photo(s) in the app", (r.createdAt||"").slice(0,16).replace("T"," "), r.by||"", missing(r).map(k=>Ft[k].label).join(", ")]));
+  const ws2 = XLSX.utils.aoa_to_sheet(log); ws2["!cols"] = [8,14,34,24,16,14,20,18,18,22,22,44,18,18,22].map(w=>({wch:w}));
   const wb = XLSX.utils.book_new();
   const readme = XLSX.utils.aoa_to_sheet([
     ["THIS IS NOT THE FINAL UPLOAD FILE"],[""],
@@ -2965,7 +2991,7 @@ async function doBackup(btn, status){
       for (const p of r.photos||[]) { if (status) status.textContent = "Adding photo "+(++n)+" of "+total+"…";
         const b = await Store.photoBlob(p); if (!b) { lost++; continue; } const name = "photos/"+c.key+"_"+c.photoFiles.length+".jpg"; zip.file(name, b); c.photoFiles.push(name); }
       delete c.photos; recs.push(c); }
-    zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, made:stamp, records:recs, marks:await arcGet().catch(()=>[])}));
+    zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, made:stamp, records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, by:whoAmI()}));
     if (status) status.textContent = "Packing…";
     const blob = await zip.generateAsync({type:"blob",compression:"STORE",mimeType:"application/zip"});
     const name = winSafe(TEXT.appName,60)+" - backup "+today()+" "+new Date().toTimeString().slice(0,5).replace(":","")+".zip";
@@ -2979,10 +3005,21 @@ async function doBackup(btn, status){
 async function doRestore(file, status){
   try {
     const zip = await JSZip.loadAsync(file), j = zip.file("backup.json"); if (!j) throw 0;
-    const data = JSON.parse(await j.async("string")); let added = 0, kept = 0;
+    const data = JSON.parse(await j.async("string")); let added = 0, kept = 0, skipped = 0, offs = 0;
+    // spots taken off the plan on the other device: take them off here too, unless they were placed again here later
+    const gm = (data.gone && data.gone.marks) || {}, ga = (data.gone && data.gone.assets) || {};
+    if (Object.keys(gm).length) { const mine = await goneAdd("marks", [], ""), all = Object.assign({}, mine);
+      for (const [k,t] of Object.entries(gm)) if (String(all[k]||"") < t) all[k] = t;
+      await Store.setKV("gone:marks", all);
+      MV_ARC = (await arcGet()).filter(e => !(all[e.key] && String(all[e.key]) >= String(e.at||""))); await Store.setKV("marksArc", MV_ARC);
+      for (const r of records) if (all[r.key] && String(all[r.key]) >= String(r.updatedAt||"") && hasMarks(r)) { r.loc = {p:r.loc.p||"", m:[], off:true}; await Store.put(r); offs++; } }
+    if (Object.keys(ga).length) { const g = await goneGet("assets"); for (const [k,t] of Object.entries(ga)) if (String(g[k]||"") < t) g[k] = t; await Store.setKV("gone:assets", g); }
     if (Array.isArray(data.marks)) await arcMerge(data.marks).catch(()=>0);
+    const goneHere = await goneGet("assets");
     for (const c of data.records||[]) {
       const have = records.find(r => r.key===c.key);
+      // deleted from a device to free space: do not bring it back, but keep its spot and details on the plan
+      if (!have && goneHere[c.key] && String(goneHere[c.key]) >= String(c.updatedAt||"")) { await arcAdd([c]); skipped++; continue; }
       if (have && String(have.updatedAt||"") >= String(c.updatedAt||"")) { kept++; continue; }
       const photos = [];
       for (const name of c.photoFiles||[]) { const f = zip.file(name); if (!f) continue; const b = await f.async("blob"); photos.push(await Store.addPhoto(new Blob([b],{type:"image/jpeg"}))); }
@@ -2992,23 +3029,30 @@ async function doRestore(file, status){
       if (status) status.textContent = "Restoring… "+added;
     }
     records.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))); renderList();
-    if (status) status.textContent = added+" asset(s) restored."+(kept?" "+kept+" were already on this phone and kept.":"");
+    if (status) status.textContent = added+" asset(s) brought in."+(kept?" "+kept+" were already here and up to date.":"")+(skipped?" "+skipped+" deleted here earlier stay deleted; their spots stay on the plan.":"")+(offs?" "+offs+" spot(s) taken off the plan, as on the other device.":"");
   } catch(e) { if (status) status.textContent = "That file is not a backup from this app."; }
 }
 function backupCard(){
   const status = el("div",{class:"note",role:"status"}), n = notBackedUp(), t = lastBackup();
   const b = el("button",{type:"button",class:"btn primary block",text:"Back up now"}); b.onclick = () => doBackup(b, status);
   const inp = el("input",{type:"file",accept:".zip,application/zip",hidden:true}); inp.onchange = () => { const f = inp.files[0]; inp.value = ""; if (f) doRestore(f, status); };
-  return el("div",{class:"opt"}, el("h3",{text:"Backup"}),
-    el("p",{text:"Saves every asset and photo in one file in this phone's Downloads folder. Removing the app does not remove that file. To bring the assets back, install the app again and tap Restore from a backup."}),
+  return el("div",{class:"opt"}, el("h3",{text:"Backup, and phone ↔ computer"}),
+    el("p",{text:"Back up now saves every asset, photo and spot on the plans in one file (usually in Downloads). Removing the app does not remove that file."}),
+    el("details",{}, el("summary",{text:"Work on the plans on a computer"}), el("ol",{class:"steps",style:"margin-top:8px"},
+      el("li",{text:"On the phone, tap Back up now. Copy the file to the computer."}),
+      el("li",{text:"On the computer, open "+location.host+" in Chrome or Edge and unlock it with the same access code."}),
+      el("li",{text:"Tap Bring in a file and choose that file. The plans are built into the app, so they open on the computer too."}),
+      el("li",{text:"When you are done on the computer, back up there and bring that file into the phone the same way."}))),
+    el("p",{class:"note",text:"Bringing a file in never wipes anything: the newer copy of each asset wins, spots on the plans are kept, an asset you deleted to free space stays deleted, and a spot you took off the plan stays off."}),
     el("p",{class:"note",text: t ? "Last backup: "+t.slice(0,16).replace("T"," ")+(n ? ". "+n+" asset(s) changed since then." : ". Everything is backed up.") : "No backup made on this phone yet."}),
-    b, el("button",{type:"button",class:"btn block",text:"Restore from a backup",style:"margin-top:8px",onclick:()=>inp.click()}), inp, status);
+    b, el("button",{type:"button",class:"btn block",text:"Bring in a file (backup or from the other device)",style:"margin-top:8px",onclick:()=>inp.click()}), inp, status);
 }
 
 function openHelp(){
   openSheet("Setup", async body => {
     const p = await getPack();
     body.append(
+      ...(whoAmI() ? [el("p",{class:"note",text:"Unlocked as "+whoAmI()+". New assets are marked as captured by "+whoAmI()+"."})] : []),
       installCard(), backupCard(), await bioCard(),
       el("div",{class:"opt"}, el("h3",{text:"Where your work is kept"}),
         el("p",{text:"Assets and photos are stored on this phone only, inside this app. "+("Photos are read on this phone. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
