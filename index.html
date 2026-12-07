@@ -542,7 +542,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if (c.roomDrawn) ROOM_DRAWN = c.roomDrawn; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -1152,11 +1152,9 @@ let cardsAnim = "";
 let ROOM_TYPES = [];
 // items drawn in a room on the architect's room sheets; ones without an ICS 1.11 row become extra items (flagged red)
 const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered as suggestions (they can still be typed)
-let ROOM_DRAWN = {}; const EXTRA = new Map();
+const EXTRA = new Map();
 const icsByCode = c => (PACK.lists.ics || []).find(o => o.c===c) || EXTRA.get(c);
-function drawnFor(room){ const L = ROOM_DRAWN[room] || [];
-  for (const i of L) if (i.x && !EXTRA.has(i.c)) EXTRA.set(i.c, {c:i.c, n:i.name, t:i.name, extra:1});
-  return L; }
+function regExtras(){ for (const t of ROOM_TYPES) for (const e of (t.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1}); }
 const roomNameOf = code => { const L = PACK.lists.roomnames || []; const o = L.find(x => x.c===code); return o ? o.nm : ""; };
 const roomTypeFor = name => (ROOM_TYPES.find(t => t.re && new RegExp(t.re, "i").test(name||"")) || null);
 function openAddChoice(){
@@ -1169,7 +1167,7 @@ function openAddChoice(){
 }
 function openRoomMode(){
   const counts = new Map();   // dRofus code -> how many
-  let type = null, room = "", drawnRoom = "";
+  let type = null, room = ""; regExtras();
   openSheet("A whole room", (body, close) => {
     const codes = el("datalist",{id:"rm-codes"}, ...Object.keys((MAPS && MAPS.rooms) || {}).filter(c => !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c})));
     const inp = el("input",{type:"text",placeholder:"Room number, e.g. GEM011",autocapitalize:"characters",autocomplete:"off",list:"rm-codes",enterkeyhint:"done",style:"font-size:20px;min-height:54px"});
@@ -1189,13 +1187,12 @@ function openRoomMode(){
     const drawPal = () => { pal.replaceChildren();
       const list = [...new Set([...(type ? type.items : []), ...counts.keys()])].map(icsByCode).filter(Boolean);
       if (!list.length) pal.append(el("div",{class:"note",text: type ? "No suggestions for this kind of room. Search below." : "Pick the kind of room to see what it usually has, or search below."}));
-      else { if (type) pal.append(el("div",{class:"cap",text:"Usually in "+(type.t.toLowerCase().startsWith("other") ? "this room" : "a "+type.t.toLowerCase())+". Tap once for each one there:"})); list.forEach(o => pal.append(tile(o))); }
+      else { if (type) pal.append(el("div",{class:"cap",text:"Usually in "+(type.t.toLowerCase().startsWith("other") ? "this room" : (/^[aeiou]/i.test(type.t) ? "an " : "a ")+type.t.toLowerCase())+(type.from ? " (taken from the new building's design sheets)" : "")+". Tap once for each one there:"})); list.forEach(o => pal.append(tile(o))); }
       refreshGo(); };
     const drawTypes = () => { types.replaceChildren(...ROOM_TYPES.map(t => el("button",{type:"button",class:"optb","aria-pressed":type===t?"true":"false",onclick:()=>{ type = t; drawTypes(); drawPal(); }}, t.t))); };
     const setRoom = () => { const c = roomCode(inp.value) || inp.value.trim().toUpperCase(); if (c===room && info.textContent) return; room = c; const nm = roomNameOf(c), s = roomSpot(c);
       info.textContent = !c ? "" : [nm || c, s ? "on "+planName(s.p) : (planForRoom(c) ? "not found on the plan, you can place items yourself" : "")].filter(Boolean).join(" · ");
       const t = roomTypeFor(nm); if (t && !counts.size) { type = t; drawTypes(); }
-      const dr = drawnFor(c); if (dr.length && !counts.size) { for (const i of dr) counts.set(i.c, i.n); drawnRoom = c; info.textContent += " · "+dr.length+" kinds of item filled in from the architect's room drawing. Change the numbers to match what is there."; }
       drawPal(); };
     inp.addEventListener("change", setRoom); inp.addEventListener("input", () => { if (roomCode(inp.value)) setRoom(); else { room = inp.value.trim().toUpperCase(); refreshGo(); } });
     // search any dRofus item
@@ -1745,7 +1742,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1507";
+const PACK_VERSION = "2026-12-07-1510";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
