@@ -19,7 +19,8 @@ self.addEventListener("fetch", e => {
   const scope = new URL(self.registration.scope).pathname;
   if (!u.pathname.startsWith(scope)) return;
   const rel = u.pathname.slice(scope.length);
-  if (rel.startsWith("maps/")) return;   // plan files are kept by the app itself
+  if (rel.startsWith("maps/")) return;
+  if (u.searchParams.has("fresh")) return;   // the app checking for a newer copy of itself   // plan files are kept by the app itself
   const big = /^(ocr|lib|fonts|rec)\//.test(rel), lists = rel === "data.bin";
   e.respondWith((async () => {
     const c = await caches.open(V);

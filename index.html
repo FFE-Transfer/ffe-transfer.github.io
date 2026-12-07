@@ -212,7 +212,10 @@ html{scroll-behavior:smooth}
 .mtool .mi{display:flex}
 .mapwrap.full{position:fixed;inset:0;z-index:80;border-radius:0;border:0;display:flex;flex-direction:column}
 .mapwrap.full .mapcv{flex:1;height:auto}
-.mapfbar,.mapfmsg{display:none}
+.mapfbar,.mapfmsg,.mapffind{display:none}
+.mapwrap.full .mapffind{display:flex;gap:8px;padding:6px 10px;background:#0f3b33}
+.mapfroom{flex:1;min-width:0;min-height:44px;font-size:17px;border-radius:10px;border:0;padding:0 12px}
+.mapffind .btn{min-height:44px;flex:0 0 auto}
 .mapwrap.full .mtool[title="Full screen"]{display:none}
 .mapwrap.full .mapfbar{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#0f3b33;color:#fff}
 .mapfplans{display:flex;gap:6px;flex:1;overflow-x:auto}
@@ -222,6 +225,12 @@ html{scroll-behavior:smooth}
 .mapfdone{flex:0 0 auto;min-height:48px;padding:0 22px}
 .mapwrap.full .mapfmsg:not(:empty){display:block;position:absolute;left:12px;right:12px;bottom:14px;background:rgba(255,255,255,.95);border-radius:12px;padding:10px 14px;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.15);pointer-events:none}
 .mapopen{margin:6px 0 10px}
+.updbar{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:200;display:flex;gap:10px;align-items:center;background:#0f3b33;color:#fff;padding:12px 14px;border-radius:14px;font-size:17px;box-shadow:0 6px 22px rgba(0,0,0,.3)} .updbar span{flex:1} .updbar .btn{min-height:48px}
+.mapwrap:not(.full) .mtools{display:none}
+.mapwrap:not(.full) .mapcv{height:220px;pointer-events:none}
+.mapprev{position:absolute;inset:0;width:100%;border:0;background:rgba(15,59,51,.08);display:flex;align-items:flex-end;justify-content:center;padding:12px;cursor:pointer}
+.mapprev span{background:#0f3b33;color:#fff;font:700 17px/1.2 inherit;padding:12px 20px;border-radius:12px}
+.mapwrap.full .mapprev{display:none}
 body.mapfull{overflow:hidden}
 .mapchk{display:flex;gap:10px;align-items:center;margin:12px 0 4px;font-size:15px}
 .mapchk input{width:22px;height:22px}
@@ -292,9 +301,9 @@ body.desk{display:grid;grid-template-columns:minmax(380px,30%) 1fr;height:100vh;
 .desk #view-list .bar .wrap{justify-content:stretch} .desk #view-list .bar .btn{flex:1;min-width:0}
 body.mapfull .scrim{z-index:95}
 
-.mselbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:14px;background:var(--surface);box-shadow:0 6px 22px rgba(0,0,0,.22);border:1.5px solid #0b8a63}
-.mselbar .grow{display:flex;flex-direction:column;min-width:0} .mselbar b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mselbar small{font-size:13px;opacity:.75}
-.mselbar .mtool{flex:0 0 auto;min-width:52px} .mselbar .mtool span:first-child{font-size:20px;line-height:1}
+.mselbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border-radius:14px;background:var(--surface);box-shadow:0 6px 22px rgba(0,0,0,.22);border:1.5px solid #0b8a63}
+.mselbar .grow{display:flex;flex-direction:column;min-width:0;flex:1 1 calc(100% - 60px)} .mselbar .rart{width:40px;height:40px;flex:0 0 40px;opacity:.8} .mselbar b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .mselbar small{font-size:13px;opacity:.75}
+.mselbar .mtool{flex:1 1 0;min-width:52px} .mselbar .mtool span:first-child{font-size:20px;line-height:1}
 .ydot{width:14px;height:14px;border-radius:50%;background:var(--warn);flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){#form.slide-r,#form.slide-l,.qcard.in-r,.qcard.in-l,.qcard.shake{animation:none}}
 select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -1162,6 +1171,8 @@ let cardsAnim = "";
 /* ---------- Room by room: pick the room, tap in what is in it, place them on the plan, then go through the list ---------- */
 let ROOM_TYPES = [];
 // items drawn in a room on the architect's room sheets; ones without an ICS 1.11 row become extra items (flagged red)
+const NOT_TX = new Set(["MMGE-015","MMGE-016","MMGE-024","MMGE-025","FQGE-011"]);   // not transferrable: commodes, shower chairs, shower curtain
+const notTx = r => !!r && NOT_TX.has(r.icsCode||r.drawnCode||"");
 const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered as suggestions (they can still be typed)
 const EXTRA = new Map();
 let HIDE_SUG = new Set(); try { HIDE_SUG = new Set(JSON.parse(localStorage.getItem(NS+"hidesug")||"[]")); } catch(e) {}   // suggestions the user said not to show
@@ -1290,7 +1301,7 @@ function openRoomMode(){
     const pbtn = el("button",{type:"button",class:"btn block",text:"Find items in room photos",onclick:()=>pfile.click()});
     pfile.onchange = async () => { const fs = [...pfile.files]; pfile.value = ""; if (!fs.length) return; pbtn.disabled = true;
       try { const res = await photosToItems(fs, t => pmsg.textContent = t, new Set(type ? type.items : [])); let n = 0;
-        for (const [c, k] of res.items) if (icsByCode(c)) { counts.set(c, Math.max(counts.get(c)||0, k)); n += k; }
+        for (const [c, k] of res.items) if (icsByCode(c) && !NOT_TX.has(c)) { counts.set(c, Math.max(counts.get(c)||0, k)); n += k; }
         drawPal();
         pmsg.replaceChildren(el("div",{text: n ? "Found about "+n+" item"+(n>1?"s":"")+" in "+fs.length+" photo"+(fs.length>1?"s":"")+". The same item seen in two photos is counted once. Check the list against the room and change the numbers." : "No items recognised. Tap them in below."}),
           ...(res.codes.length ? [el("div",{style:"margin-top:6px",text:"Codes seen (each once): "+res.codes.join(", ")+". Type each into the right item's Asset ID."})] : []),
@@ -1397,7 +1408,7 @@ function afterRoom(room, keys){
   query = room; const q = $("q"); if (q) { q.value = room; $("searchbox").hidden = false; } renderList();
   const first = records.find(r => r.key===keys[0]);
   if (first && first.loc && MAPS) {   // place them on the plan first
-    openEdit(first); MV = {key:first.key, tool:"move", others:true, k:0, arrange:new Set(keys), arrangeRoom:room};
+    openEdit(first); MV = {key:first.key, tool:"move", others:true, k:0, arrange:new Set(keys), arrangeRoom:room}; document.body.classList.add("mapfull");
     goStep(STEPS.findIndex(s => s.map));
     toast(keys.length+" items added to "+room+". Drag each one to where it is.");
   } else toast(keys.length+" items added to "+room+". Tap each one to add its photo and details.");
@@ -1538,14 +1549,22 @@ function renderMap(form){
     tbtn("pin","Pin",ico('<path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>')),
     tbtn("draw","Draw",ico('<path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/>')),
     el("button",{type:"button",class:"mtool",onclick:()=>{ if (!hasMarks(cur)) return; cur.loc.m.pop(); changed("Last mark removed."); }}, ico('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'), el("span",{text:"Undo"})),
-    el("button",{type:"button",class:"mtool",onclick:async()=>{ if (!hasMarks(cur)) return; if (await confirmSheet("Clear the marks?","Removes this asset's pin and drawings from the plan.","Clear",true)) { cur.loc = {p:mv.p, m:[]}; changed("Marks cleared."); } }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
+    el("button",{type:"button",class:"mtool",onclick:async()=>{
+      const rm = cur.roomNo || "", same = records.filter(r => r.key!==cur.key && rm && r.roomNo===rm && hasMarks(r) && r.loc.p===mv.p), mine = hasMarks(cur);
+      if (!mine && !same.length) return toast("Nothing to clear on this plan.");
+      const v = await clearSheet(mine ? String(cur.icsName || cur.name || "this item").split(",")[0] : "", same.length + (mine ? 1 : 0), rm);
+      if (!v) return;
+      if (v==="all") for (const r of same) await offPlan(r.key);
+      if (mine) cur.loc = {p:mv.p, m:[], off:true};
+      changed(v==="all" ? "All items in "+rm+" taken off the plan." : "Taken off the plan."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     full);
   // full screen: a top bar with the building/floor to switch plans, the message line, and Done
   const fbar = el("div",{class:"mapfbar"},
     el("div",{class:"mapfplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"mfp"+(p.id===mv.p?" on":""),onclick:()=>{ if (p.id===mv.p) return; mv.p = p.id; mv.k = 0; renderForm(); }}, el("b",{text:p.short}), el("span",{text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")})))),
     el("button",{type:"button",class:"btn primary mapfdone",text:"Done",onclick:()=>full.click()}));
   const fmsg = el("div",{class:"mapfmsg",role:"status"}); new MutationObserver(() => fmsg.textContent = status.textContent).observe(status, {childList:true, characterData:true, subtree:true}); fmsg.textContent = status.textContent;
-  const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg);
+  const prev = el("button",{type:"button",class:"mapprev",onclick:()=>{ document.body.classList.add("mapfull"); renderForm(); }}, el("span",{text:"Tap to open the plan"}));
+  const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
   const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c})));
   const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:roomCode(cur.roomNo)||cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
@@ -1556,13 +1575,20 @@ function renderMap(form){
     pinHere.onclick = async () => { await addMark({t:"pin", x:s.x, y:s.y}); pinHere.hidden = true; status.textContent = "Pinned in room "+s.c+". Tap Pin and tap the plan to place it more exactly."; }; };
   room.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); goRoom(); } });
   if (mv.sel) setTimeout(() => { try { showSel(); } catch(x) {} }, 0);
+  // in full screen: find a room without leaving the plan
+  { const fr = el("input",{type:"text",class:"mapfroom",placeholder:"Room, e.g. MD043",autocapitalize:"characters",list:dl.id||"",value:room.value||""});
+    const go = () => { room.value = fr.value; goRoom(); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
+    fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
   if (mv.arrange) { status.textContent = "These are the items you added to "+mv.arrangeRoom+". Drag each one to where it is. Zoom in with two fingers if they are close.";
-    panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:()=>{ if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); }}, "Done placing: show the room list")); }
+    const donePlacing = () => { document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
+    const fd = fbar.querySelector(".mapfdone"); if (fd) { fd.textContent = "Done placing"; fd.onclick = donePlacing; }
+    panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:donePlacing}, "Done placing: show the room list")); }
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
   const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
   imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { importMarks.gone = 0; const n = await importMarks(f); const g = importMarks.gone||0;
       toast([n ? n+" earlier mark(s) added to the plans." : "", g ? g+" removed (deleted in that PDF)." : "", !n && !g ? "No new marks in that file." : ""].filter(Boolean).join(" ")); draw(); } catch(e) { toast("That file has no marks from this app."); } };
-  panel.append(plans, openFull, status, wrap,
+  prev.firstChild.textContent = "Open "+planName(mv.p)+" full screen";
+  panel.append(plans, status, wrap,
     el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, dl, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")), pinHere,
     el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
     el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Bring in marks from a plan PDF"), imp);
@@ -1584,7 +1610,7 @@ function renderMap(form){
     const arc = (MV_ARC||[]).filter(a => !keys.has(a.key) && !(a.id && ids.has(lkNorm(a.id))) && a.loc && a.loc.p===mv.p).map(a => ({e:a, c:"#7b8794", old:true}));
     return arc.concat(live); };
   const draw = () => { if (raf) return; raf = requestAnimationFrame(paint); };
-  function paint(){ raf = 0; if (!cw) return;
+  function paint(){ raf = 0; if (!cw || !cur) return;
     ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle = "#dfe5e9"; ctx.fillRect(0,0,cw,ch);
     if (!P) return;
     ctx.fillStyle = "#fff"; ctx.fillRect(mv.tx, mv.ty, W()*mv.k, H()*mv.k);
@@ -1929,7 +1955,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1825";
+const PACK_VERSION = "2026-12-07-1942";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2208,7 +2234,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[[r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ") || "No make, model or serial yet"}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
       card.prepend(el("span",{class:"tickbox","aria-hidden":"true",text:picked.has(r.key)?"✓":""})); }
@@ -2932,6 +2958,15 @@ function askLength(now){
         inp, el("div",{class:"row2",style:"margin-top:12px"}, el("button",{type:"button",class:"btn",text:"Cancel",onclick:()=>{ done = true; c(); res(0); }}), el("button",{type:"button",class:"btn primary",text:"Save scale",onclick:ok})));
       setTimeout(() => inp.focus(), 200); });
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(0); } }); obs.observe($("sheets"),{childList:true}); }); }
+function clearSheet(one, n, room){   // Clear on the plan: just the item being edited, or every item in its room
+  return new Promise(res => { let done = false; const pick = (v, c) => { done = true; c(); res(v); };
+    openSheet("Take off the plan", (body, c) => { body.append(el("p",{text:"The entries stay in your list. Only their spots on the plan are removed.",style:"margin:0 0 10px"}),
+      ...(one ? [el("button",{type:"button",class:"btn block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("one", c)}, el("b",{text:"Just this item"}), el("div",{class:"note",text:one}))] : []),
+      ...(n > (one ? 1 : 0) ? [el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text:"All "+n+" items in "+room}), el("div",{class:"note",style:"color:inherit",text:"Clears the whole room on this plan."}))] : []),
+      el("button",{type:"button",class:"btn block",text:"Cancel",onclick:()=>pick(null, c)})); });
+    const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(null); } }); obs.observe($("sheets"),{childList:true});
+  });
+}
 function confirmSheet(title, msg, yes, danger){
   return new Promise(res => { let done = false;
     const close = openSheet(title, (body, c) => { body.append(el("p",{text:msg,style:"margin:0"}),
@@ -3441,6 +3476,18 @@ $("btn-unlock").onclick = async () => {
   try { localStorage.removeItem(NS+"ocrkey"); localStorage.removeItem(NS+"ocrmodel"); if (localStorage.getItem(NS+"reader")==="online") localStorage.setItem(NS+"reader","device"); } catch(e) {}   // no online reader any more
   if (hk || hc) history.replaceState(null, "", location.pathname + location.search);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+  // a newer copy of the app on the web: offer it with one big button, instead of waiting for the phone to restart the app
+  const checkUpdate = async () => { if (!navigator.onLine || $("updbar")) return;
+    try { const r = await fetch("index.html?fresh="+Date.now(), {cache:"no-store"}); if (!r.ok) return; const t = await r.text();
+      const m = t.match(/const PACK_VERSION = "([^"]*)"/); if (!m || m[1]===PACK_VERSION) return;
+      const bar = el("div",{id:"updbar",class:"updbar"}, el("span",{text:"A newer version of the app is ready."}),
+        el("button",{type:"button",class:"btn primary",text:"Update now",onclick:async()=>{ bar.querySelector("button").disabled = true;
+          if (dirty && cur) { try { await saveDraft(); } catch(e) {} }
+          try { for (const n of await caches.keys()) { const c = await caches.open(n); for (const k of await c.keys()) { const u = new URL(k.url); if (/\/(index\.html)?$/.test(u.pathname)) await c.put(k, new Response(t, {headers:{"Content-Type":"text/html"}})); } } } catch(e) {}
+          try { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch(e) {}
+          location.reload(); }}));
+      document.body.append(bar); } catch(e) {} };
+  setTimeout(checkUpdate, 4000); document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
   Store.ready = Store.init(); await Store.ready;
   try { PACK = await openPack(hc ? decodeURIComponent(hc[1]) : ""); } catch(e) { show("lock"); $("lock-err").textContent = lockErr(e); return; }
   if (!PACK) return show("lock");
