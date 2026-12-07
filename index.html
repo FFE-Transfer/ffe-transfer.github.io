@@ -1417,7 +1417,7 @@ async function planPdfs(){
       if (pl.ax!=null) { page.drawLine({start:{x:pl.ax, y:pl.ay}, end:{x:px, y:py}, thickness:0.6, color:col, opacity:0.85}); page.drawCircle({x:pl.ax, y:pl.ay, size:1.4, color:col}); }
       page.drawCircle({x:px, y:py, size:8.5, color:rgb(1,1,1), borderColor:col, borderWidth:1.1, opacity:0.95});
       for (const d of artPaths(e.icsName || e.name)) page.drawSvgPath(d, {x:px-6, y:py+6, scale:12/48, borderColor:col, borderWidth:2});
-      const l1 = pdfSafe(it.n+"  "+(e.id || e.serial || "no ID")), l2 = pdfShort([e.ics, e.icsName || e.name].filter(Boolean).join(" "), 40);
+      const l1 = pdfSafe(it.n+"  "+(e.id || e.serial || String(e.icsName || e.name || "Item").split(",")[0]).slice(0,30)), l2 = pdfShort([e.ics, e.icsName || e.name].filter(Boolean).join(" "), 40);
       const w = Math.max(bold.widthOfTextAtSize(l1, 5.5), font.widthOfTextAtSize(l2, 4));
       const lx = pl.left ? px-10-w-3 : px+10;   // labels on a ring point outwards, so they do not cover each other
       page.drawRectangle({x:lx, y:py-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
@@ -1428,7 +1428,7 @@ async function planPdfs(){
       const R = 10, k = 0.5523*R, cr = [col.red, col.green, col.blue].map(v => v.toFixed(3)).join(" ");
       const ring = `q ${cr} RG 1.2 w ${R} ${2*R-0.6} m ${R+k} ${2*R-0.6} ${2*R-0.6} ${R+k} ${2*R-0.6} ${R} c ${2*R-0.6} ${R-k} ${R+k} 0.6 ${R} 0.6 c ${R-k} 0.6 0.6 ${R-k} 0.6 ${R} c 0.6 ${R+k} ${R-k} ${2*R-0.6} ${R} ${2*R-0.6} c S Q`;
       const ap = doc.context.register(doc.context.stream(ring, {Type:"XObject", Subtype:"Form", BBox:[0, 0, 2*R, 2*R]}));
-      const title = pdfSafe(e.id || e.serial || "Asset");
+      const title = pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset");
       const aRef = doc.context.nextRef(), pRef = doc.context.nextRef();
       doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Circle", Rect:[px-R, py-R, px+R, py+R], Contents:PDFHexString.fromText(note), T:PDFHexString.fromText(title), Subj:PDFHexString.fromText(pdfSafe(e.icsName || e.name || "Asset")),
         NM:PDFHexString.fromText(e.key), C:[col.red, col.green, col.blue], BS:{W:1.2}, F:4, AP:{N:ap}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(e.at||""))}));
@@ -1497,7 +1497,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1224";
+const PACK_VERSION = "2026-12-07-1226";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
