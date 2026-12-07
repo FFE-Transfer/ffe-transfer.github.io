@@ -1435,6 +1435,8 @@ async function arcMerge(list){ const a = (await arcGet()).slice(), off = await g
     let i = a.findIndex(x => x.key===e.key); if (i<0 && e.id) i = a.findIndex(x => x.id && lkNorm(x.id)===lkNorm(e.id));   // same asset in two batches: keep the newer mark
     if (i<0) { a.push(e); n++; } else if (String(e.at||"") >= String(a[i].at||"")) a[i] = e; }
   MV_ARC = a; await Store.setKV("marksArc", a); return n; }
+// on the plan: placed by hand, or shown at its room from the room number
+const onPlanAny = r => !!r && !(r.loc && r.loc.off) && (hasMarks(r) || !!roomSpot(r.roomNo));
 const arcAdd = list => arcMerge(list.map(r => { if (r.loc && r.loc.off) return null; if (hasMarks(r)) return arcEntry(r);
     const sp = roomSpot(r.roomNo); return sp ? arcEntry(Object.assign({}, r, {loc:{p:sp.p, m:[{t:"pin", x:sp.x, y:sp.y, auto:1}]}})) : null; }).filter(Boolean)).catch(() => 0);
 async function arcRemove(keys){ const ks = new Set(keys); await goneAdd("marks", keys); MV_ARC = (await arcGet()).filter(a => !ks.has(a.key)); await Store.setKV("marksArc", MV_ARC); }
@@ -1893,7 +1895,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1642";
+const PACK_VERSION = "2026-12-07-1645";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2133,7 +2135,7 @@ async function deletePicked(){
   const list = records.filter(r => picked.has(r.key)); if (!list.length) return;
   const nPhotos = list.reduce((a,r)=>a+(r.photos||[]).length,0), one = list.length===1;
   const name = one ? (list[0].name || [list[0].make,list[0].model].filter(Boolean).join(" ") || "This asset") : list.length+" assets";
-  const how = await deleteSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : ""), list.some(hasMarks)); if (!how) return;
+  const how = await deleteSheet(one ? "Delete this asset?" : "Delete "+list.length+" assets?", name+(nPhotos ? " and "+(nPhotos===1?"1 photo":nPhotos+" photos") : ""), list.some(onPlanAny)); if (!how) return;
   if (how==="keep") await arcAdd(list); else await arcRemove(list.map(r => r.key));
   await goneAdd("assets", list.map(r => r.key)); const left = [];
   for (const r of list) { try { await Store.del(r.key); for (const p of r.photos||[]) Store.delPhoto(p); } catch(e) { left.push(r.key); } }
@@ -2988,7 +2990,7 @@ async function leaveEdit(){
   cur = null; dirty = false; clearDraft(); show("list");
 }
 async function deleteCur(){
-  const how = await deleteSheet("Delete this asset?", (cur.name || "This asset")+" and its photos", hasMarks(cur)); if (!how) return;
+  const how = await deleteSheet("Delete this asset?", (cur.name || "This asset")+" and its photos", onPlanAny(cur)); if (!how) return;
   if (how==="keep") await arcAdd([cur]); else await arcRemove([cur.key]);
   await goneAdd("assets", [cur.key]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
   (cur.photos||[]).concat(cur._removed||[]).forEach(p=>Store.delPhoto(p));
