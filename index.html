@@ -844,10 +844,13 @@ const LK_KEYS = () => new Set(LOOKUPS.flatMap(L => Object.keys(L.match||{})));
 /* ---------- simple line drawings of the AusHFG item, to check the item fits what is in front of you ---------- */
 const AS = d => '<svg class="art" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
 const ART = [
-  [/^(DESK|WORKSTATION|TABLE)/, AS('<path d="M5 18h38v4H5z"/><path d="M9 22v16M39 22v16M33 22v10h6"/>')],
-  [/^PEDESTAL/, AS('<path d="M14 10h20v26H14z"/><path d="M14 19h20M14 28h20M22 14h4M22 23h4M22 32h4"/><circle cx="17" cy="39" r="1.6"/><circle cx="31" cy="39" r="1.6"/>')],
+  [/^BED CARD/, AS('<rect x="10" y="12" width="28" height="20" rx="2"/><path d="M15 19h18M15 25h12"/>')],
+  [/^TABLE: (overbed|bedside|mayo|patient)/, AS('<path d="M12 12h24v4H12z"/><path d="M32 16v20M22 36h18"/><circle cx="23" cy="39" r="1.8"/><circle cx="39" cy="39" r="1.8"/>')],
+  [/^TABLE: (round|oval|coffee)/, AS('<ellipse cx="24" cy="18" rx="18" ry="5"/><path d="M24 23v14M16 40h16"/>')],
+  [/^CABINET: (filing|medical records|plans)/, AS('<rect x="12" y="6" width="24" height="36" rx="1"/><path d="M12 15h24M12 24h24M12 33h24M21 10h6M21 19h6M21 28h6M21 37h6"/>')],
+  [/^CABINET: (biological|cytotoxic|aeration)/, AS('<path d="M8 8h32v24H8z"/><path d="M12 12h24v12H12zM8 32l2 8h28l2-8"/><path d="M14 18h20"/>')],
   [/^(BED|GURNEY)\b.*(BIRTH)/, AS('<path d="M6 30h30l4-6h4"/><path d="M6 30v-6h12l6-4h12v10"/><path d="M8 30v8M38 30v8"/><circle cx="10" cy="40" r="2"/><circle cx="36" cy="40" r="2"/><path d="M28 20v-4h6v4"/>')],
-  [/^BED\b|^MOVER/, AS('<path d="M4 30h40"/><path d="M6 30v-8h8l4 4h20l4-6v10"/><path d="M8 30v8M40 30v8"/><circle cx="8" cy="40" r="2"/><circle cx="40" cy="40" r="2"/><path d="M4 18v12M44 16v14"/><path d="M10 22h6"/>')],
+  [/^BED\b(?! CARD)|^MOVER/, AS('<path d="M4 30h40"/><path d="M6 30v-8h8l4 4h20l4-6v10"/><path d="M8 30v8M40 30v8"/><circle cx="8" cy="40" r="2"/><circle cx="40" cy="40" r="2"/><path d="M4 18v12M44 16v14"/><path d="M10 22h6"/>')],
   [/^COUCH|^PLINTH|^TABLE: (tilt|examination)/, AS('<path d="M6 24h36v4H6z"/><path d="M8 24l6-6h8"/><path d="M12 28v8M36 28v8M10 36h28"/>')],
   [/^TROLLEY: patient|^TROLLEY: recovery|STRETCHER/, AS('<path d="M4 24h40v4H4z"/><path d="M4 24l4-6h6"/><path d="M10 28l6 10M38 28l-6 10M16 38h16"/><circle cx="14" cy="41" r="2"/><circle cx="34" cy="41" r="2"/>')],
   [/^TROLLEY|^CART|^WORKSTATION ON WHEELS/, AS('<path d="M10 10h28v10H10zM10 24h28v8H10z"/><path d="M10 20v4M38 20v4M8 32h32"/><circle cx="12" cy="38" r="2.5"/><circle cx="36" cy="38" r="2.5"/><path d="M38 12h4v8"/>')],
@@ -917,9 +920,12 @@ const ART = [
   [/^MIRROR/, AS('<rect x="12" y="6" width="24" height="32" rx="12"/><path d="M18 14l6-4M18 20l10-6M16 42l8-4 8 4"/>')],
   [/^(LADDER|STAIRS|PLATFORM)/, AS('<path d="M14 6v36M34 6v36M14 12h20M14 20h20M14 28h20M14 36h20"/>')],
   [/^WALKING FRAME/, AS('<path d="M12 12h24M12 12v28M36 12v28M12 24h24"/><circle cx="12" cy="41" r="1.8"/><circle cx="36" cy="41" r="1.8"/>')],
-  [/^OPERATING TABLE/, AS('<path d="M4 18h40v4H4z"/><path d="M20 22v12h8V22M14 38h20"/>')],
+  [/^OPERATING TABLE|^TABLE: operating/, AS('<path d="M4 18h40v4H4z"/><path d="M20 22v12h8V22M14 38h20"/>')],
   [/^FORKLIFT/, AS('<path d="M8 32V14h14l4 10v8"/><path d="M30 8v28M30 36h10"/><circle cx="12" cy="36" r="3"/><circle cx="22" cy="36" r="3"/>')],
   [/^(BEDPAN|BOWL|PAN)\b/, AS('<path d="M8 22h32c0 10-7 16-16 16S8 32 8 22z"/><path d="M14 22c2-4 18-4 20 0"/>')],
+  [/^(DESK|WORKSTATION(?! ON WHEELS))/, AS('<path d="M5 18h38v4H5z"/><path d="M9 22v16M39 22v16M33 22v10h6"/>')],
+  [/^TABLE/, AS('<path d="M5 18h38v4H5z"/><path d="M9 22v16M39 22v16M14 22v12M34 22v12"/>')],
+  [/^PEDESTAL/, AS('<path d="M14 10h20v26H14z"/><path d="M14 19h20M14 28h20M22 14h4M22 23h4M22 32h4"/><circle cx="17" cy="39" r="1.6"/><circle cx="31" cy="39" r="1.6"/>')],
   [/^(CONNECTORS|INSTRUMENTS|PHANTOM|SLIDE|GURNEY)/, AS('<rect x="8" y="12" width="32" height="24" rx="3"/><path d="M14 20h20M14 28h12"/>')],
 ];
 const ART_GEN = AS('<rect x="8" y="12" width="32" height="26" rx="3"/><path d="M16 12V8h16v4"/><circle cx="24" cy="25" r="5"/>');
@@ -1431,7 +1437,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1138";
+const PACK_VERSION = "2026-12-07-1142";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
