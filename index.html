@@ -861,6 +861,11 @@ const ART = [
   [/^(BED|GURNEY)\b.*(BIRTH)/, AS('<path d="M6 30h30l4-6h4"/><path d="M6 30v-6h12l6-4h12v10"/><path d="M8 30v8M38 30v8"/><circle cx="10" cy="40" r="2"/><circle cx="36" cy="40" r="2"/><path d="M28 20v-4h6v4"/>')],
   [/^BED\b(?! CARD)|^MOVER/, AS('<path d="M4 30h40"/><path d="M6 30v-8h8l4 4h20l4-6v10"/><path d="M8 30v8M40 30v8"/><circle cx="8" cy="40" r="2"/><circle cx="40" cy="40" r="2"/><path d="M4 18v12M44 16v14"/><path d="M10 22h6"/>')],
   [/^COUCH|^PLINTH|^TABLE: (tilt|examination)/, AS('<path d="M6 24h36v4H6z"/><path d="M8 24l6-6h8"/><path d="M12 28v8M36 28v8M10 36h28"/>')],
+  [/^TROLLEY: (resuscitation|defibrillator|intubation|anaesthetic|epidural)|^CART: (resus|crash)/, AS('<rect x="10" y="10" width="28" height="26" rx="2"/><path d="M10 17h28M10 24h28M10 31h28M21 13.5h6M21 20.5h6M21 27.5h6"/><path d="M24 4v6M21 7h6"/><circle cx="14" cy="40" r="2.5"/><circle cx="34" cy="40" r="2.5"/>')],
+  [/^TROLLEY: (dressing|procedure|treatment|instrument|suture|drug|medication|chart|records|medical records|preparation|set-up|plaster|phlebotomy)/, AS('<path d="M8 14h32M8 26h32"/><path d="M10 14v22M38 14v22"/><rect x="14" y="17" width="8" height="6" rx="1"/><path d="M26 20h8M8 36h32"/><circle cx="12" cy="40" r="2.5"/><circle cx="36" cy="40" r="2.5"/>')],
+  [/^TROLLEY: (clean linen|soiled linen|laundry|gowns|X-ray gowns|waste bag|poly bins|sharps bin)/, AS('<path d="M10 10h28l-3 26H13z"/><path d="M12 18h24M16 10v-3h16v3"/><circle cx="14" cy="40" r="2.5"/><circle cx="34" cy="40" r="2.5"/>')],
+  [/^TROLLEY: (food|plating|plate|beverage|cutlery|dishes|tray|patient tray|clearing|coolroom)/, AS('<rect x="8" y="8" width="32" height="28" rx="3"/><path d="M8 15h32M8 22h32M8 29h32M36 12v20"/><circle cx="13" cy="40" r="2.5"/><circle cx="35" cy="40" r="2.5"/>')],
+  [/^TROLLEY: cleaner/, AS('<path d="M8 18h26v16H8z"/><path d="M34 22h6v12h-6"/><path d="M14 18V8M20 18V6"/><path d="M26 18l4-12"/><circle cx="12" cy="40" r="2.5"/><circle cx="32" cy="40" r="2.5"/>')],
   [/^TROLLEY: patient|^TROLLEY: recovery|STRETCHER/, AS('<path d="M4 24h40v4H4z"/><path d="M4 24l4-6h6"/><path d="M10 28l6 10M38 28l-6 10M16 38h16"/><circle cx="14" cy="41" r="2"/><circle cx="34" cy="41" r="2"/>')],
   [/^TROLLEY|^CART|^WORKSTATION ON WHEELS/, AS('<path d="M10 10h28v10H10zM10 24h28v8H10z"/><path d="M10 20v4M38 20v4M8 32h32"/><circle cx="12" cy="38" r="2.5"/><circle cx="36" cy="38" r="2.5"/><path d="M38 12h4v8"/>')],
   [/^WHEELCHAIR/, AS('<circle cx="20" cy="32" r="9"/><circle cx="36" cy="39" r="2.5"/><path d="M14 10v16h16l4 13"/><path d="M14 18h12"/><path d="M14 10h-4"/>')],
@@ -1607,7 +1612,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1233";
+const PACK_VERSION = "2026-12-07-1237";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
