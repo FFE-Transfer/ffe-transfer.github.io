@@ -245,6 +245,16 @@ body.mapfull{overflow:hidden}
 .dimout{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);font-size:15px}
 .dimsugg{margin-top:2px} .sizeb{display:flex!important;align-items:center;gap:10px;text-align:left} .sizeart{flex:0 0 44px;width:44px;height:44px;display:flex} .sizeart svg{width:44px;height:44px} .dimout b{font-size:18px} .dimout.empty b{font-weight:500;opacity:.7}
 .samebtn{margin:0 0 8px;min-height:52px;font-size:17px;white-space:normal;text-align:left}
+.bigchoice{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;min-height:84px;padding:14px 16px;white-space:normal}
+.bigchoice b{font-size:20px} .bigchoice span{font-size:16px;font-weight:500;opacity:.85}
+.rtypes .optb{font-size:16px;min-height:48px}
+.rpal{display:flex;flex-direction:column;gap:8px}
+.ritem{display:flex;gap:8px;align-items:stretch}
+.radd{flex:1;display:flex;align-items:center;gap:12px;min-height:60px;padding:6px 12px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font:600 17px/1.25 inherit;text-align:left}
+.ritem.on .radd{border-color:var(--accent);background:var(--accent-soft)}
+.rart{flex:0 0 44px;width:44px;height:44px;display:flex} .rart svg{width:44px;height:44px}
+.rname{flex:1} .rcount{font-size:19px;white-space:nowrap} .rplus{font-size:26px;font-weight:400;opacity:.6}
+.rminus{flex:0 0 56px;border:1.5px solid var(--line);border-radius:14px;background:var(--sunk);font:700 26px/1 inherit;color:var(--ink)}
 .ydot{width:14px;height:14px;border-radius:50%;background:var(--warn);flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){#form.slide-r,#form.slide-l,.qcard.in-r,.qcard.in-l,.qcard.shake{animation:none}}
 select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -390,7 +400,7 @@ select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12
     <div id="banner" class="banner" hidden></div>
     <div class="stats" id="stats"></div>
     <div class="summary" id="summary"></div>
-    <div class="search" id="searchbox" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input type="search" id="q" placeholder="Search name, serial, barcode or room" aria-label="Search assets" autocomplete="off"></div>
+    <div class="search" id="searchbox" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input type="search" id="q" placeholder="Search item, room, serial or ID" aria-label="Search assets" autocomplete="off"></div>
     <div id="selbar" class="selbar" hidden></div>
     <div id="list" class="cards"></div>
   </main>
@@ -502,7 +512,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if ("onlineOcr" in c) ONLINE_OCR = !!c.onlineOcr; if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -1103,6 +1113,101 @@ function renderCards(st, panel){
 }
 let cardsAnim = "";
 
+/* ---------- Room by room: pick the room, tap in what is in it, place them on the plan, then go through the list ---------- */
+let ROOM_TYPES = [];
+const icsByCode = c => (PACK.lists.ics || []).find(o => o.c===c);
+const roomNameOf = code => { const L = PACK.lists.roomnames || []; const o = L.find(x => x.c===code); return o ? o.nm : ""; };
+const roomTypeFor = name => (ROOM_TYPES.find(t => t.re && new RegExp(t.re, "i").test(name||"")) || null);
+function openAddChoice(){
+  if (!ROOM_TYPES.length) return openEdit(null);
+  openSheet("Add", (body, close) => {
+    body.append(
+      el("button",{type:"button",class:"btn primary block bigchoice",onclick:()=>{ close(); openEdit(null); }}, el("b",{text:"One asset"}), el("span",{text:"Start with a photo of it or its plate."})),
+      el("button",{type:"button",class:"btn block bigchoice",onclick:()=>{ close(); openRoomMode(); }}, el("b",{text:"A whole room"}), el("span",{text:"Pick the room, tap in what is in it and place them on the plan. Then go through them one by one."})));
+  });
+}
+function openRoomMode(){
+  const counts = new Map();   // dRofus code -> how many
+  let type = null, room = "";
+  openSheet("A whole room", (body, close) => {
+    const codes = el("datalist",{id:"rm-codes"}, ...Object.keys((MAPS && MAPS.rooms) || {}).sort().map(c => el("option",{value:c})));
+    const inp = el("input",{type:"text",placeholder:"Room number, e.g. GEM011",autocapitalize:"characters",autocomplete:"off",list:"rm-codes",enterkeyhint:"done",style:"font-size:20px;min-height:54px"});
+    const info = el("div",{class:"note",style:"font-size:16px;min-height:1.4em"});
+    const types = el("div",{class:"opts rtypes",role:"group","aria-label":"Kind of room"});
+    const pal = el("div",{class:"rpal"});
+    const extra = el("div",{});
+    const go = el("button",{type:"button",class:"btn primary block",disabled:true});
+    const total = () => [...counts.values()].reduce((a,b)=>a+b,0);
+    const refreshGo = () => { const n = total(); go.disabled = !n || !room; go.textContent = n ? "Add "+n+" item"+(n>1?"s":"")+" to "+(room||"the room") : "Tap the items in the room"; };
+    const tile = o => { const n = counts.get(o.c)||0, art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
+      const b = el("div",{class:"ritem"+(n?" on":"")},
+        el("button",{type:"button",class:"radd","aria-label":"Add one "+o.n,onclick:()=>{ counts.set(o.c,(counts.get(o.c)||0)+1); drawPal(); }}, art, el("span",{class:"rname",text:o.n}), n ? el("b",{class:"rcount",text:"× "+n}) : el("span",{class:"rplus",text:"+"})),
+        n ? el("button",{type:"button",class:"rminus","aria-label":"One less",onclick:()=>{ const m = (counts.get(o.c)||0)-1; if (m>0) counts.set(o.c,m); else counts.delete(o.c); drawPal(); }}, "−") : null);
+      return b; };
+    const drawPal = () => { pal.replaceChildren();
+      const list = [...new Set([...(type ? type.items : []), ...counts.keys()])].map(icsByCode).filter(Boolean);
+      if (!list.length) pal.append(el("div",{class:"note",text: type ? "No suggestions for this kind of room. Search below." : "Pick the kind of room to see what it usually has, or search below."}));
+      else { if (type) pal.append(el("div",{class:"cap",text:"Usually in "+(type.t.toLowerCase().startsWith("other") ? "this room" : "a "+type.t.toLowerCase())+". Tap once for each one there:"})); list.forEach(o => pal.append(tile(o))); }
+      refreshGo(); };
+    const drawTypes = () => { types.replaceChildren(...ROOM_TYPES.map(t => el("button",{type:"button",class:"optb","aria-pressed":type===t?"true":"false",onclick:()=>{ type = t; drawTypes(); drawPal(); }}, t.t))); };
+    const setRoom = () => { const c = roomCode(inp.value) || inp.value.trim().toUpperCase(); if (c===room && info.textContent) return; room = c; const nm = roomNameOf(c), s = roomSpot(c);
+      info.textContent = !c ? "" : [nm || c, s ? "on "+planName(s.p) : (planForRoom(c) ? "not found on the plan, you can place items yourself" : "")].filter(Boolean).join(" · ");
+      const t = roomTypeFor(nm); if (t && !counts.size) { type = t; drawTypes(); } drawPal(); };
+    inp.addEventListener("change", setRoom); inp.addEventListener("input", () => { if (roomCode(inp.value)) setRoom(); else { room = inp.value.trim().toUpperCase(); refreshGo(); } });
+    // search any dRofus item
+    const q = el("input",{type:"search",placeholder:"Search other dRofus items",autocomplete:"off",style:"font-size:18px"}), res = el("div",{class:"results"});
+    q.addEventListener("input", () => { res.replaceChildren(); const t = q.value.trim().toLowerCase(); if (t.length<2) return;
+      const words = t.split(/\s+/); (PACK.lists.ics||[]).filter(o => words.every(w => o.n.toLowerCase().includes(w) || o.c.toLowerCase().includes(w))).slice(0,12)
+        .forEach(o => res.append(el("button",{type:"button",onclick:()=>{ counts.set(o.c,(counts.get(o.c)||0)+1); q.value = ""; res.replaceChildren(); drawPal(); }}, o.n))); });
+    extra.append(q, res);
+    go.onclick = async () => { go.disabled = true; go.textContent = "Adding…"; const keys = await makeRoomAssets(room, counts); close(); afterRoom(room, keys); };
+    body.append(el("label",{class:"lab",text:"Room"}), inp, codes, info, el("div",{class:"lab",text:"Kind of room"}), types, pal, extra, go);
+    drawTypes(); drawPal(); setTimeout(() => inp.focus(), 250);
+  });
+}
+async function makeRoomAssets(room, counts){
+  const spot = roomSpot(room), batch = "r_"+Date.now().toString(36), keys = [], all = [];
+  for (const [c,n] of counts) for (let i=0;i<n;i++) all.push(c);
+  const pm = spot && MAPS.plans.find(p => p.id===spot.p), W = pm ? pm.w : 2384, H = pm ? pm.h : 3370;
+  const cols = Math.min(4, Math.ceil(Math.sqrt(all.length))), rows = Math.ceil(all.length/cols);
+  for (let i=0;i<all.length;i++) {
+    const o = icsByCode(all[i]); if (!o) continue;
+    let tid = ""; try { tid = localStorage.getItem(NS+"tpl")||""; } catch(e) {}
+    setTemplate(tid); curIsNew = true; aiFilled = new Set(); aiWhy = {}; lkMine = new Set(); dirty = false;
+    cur = {key:newKey(), createdAt:new Date().toISOString(), photos:[], tpl:TPL.id, _room:batch};
+    for (const [k,v] of Object.entries(DEFAULTS)) if (F[k] && !cur[k]) cur[k] = v;
+    cur.roomNo = room; runLookups();
+    pickItem(F.icsName ? "icsName" : ITEM_ART.key, o); runLookups();
+    if (spot) { const dx = ((i%cols)-(cols-1)/2)*18/W, dy = (Math.floor(i/cols)-(rows-1)/2)*18/H;
+      cur.loc = {p:spot.p, m:[{t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
+    let rec = Object.assign({}, cur); rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || "";
+    rec.updatedAt = new Date().toISOString();
+    try { rec = await Store.put(rec); records.push(rec); keys.push(rec.key); } catch(e) {}
+  }
+  cur = null; dirty = false; renderList();
+  return keys;
+}
+function afterRoom(room, keys){
+  if (!keys.length) return toast("Nothing was added.");
+  query = room; const q = $("q"); if (q) { q.value = room; $("searchbox").hidden = false; } renderList();
+  const first = records.find(r => r.key===keys[0]);
+  if (first && first.loc && MAPS) {   // place them on the plan first
+    openEdit(first); MV = {key:first.key, tool:"move", others:true, k:0, arrange:new Set(keys), arrangeRoom:room};
+    goStep(STEPS.findIndex(s => s.map));
+    toast(keys.length+" items added to "+room+". Drag each one to where it is.");
+  } else toast(keys.length+" items added to "+room+". Tap each one to add its photo and details.");
+}
+// condition and transfer answers start from the last item of the same kind (only the ones still empty)
+const CARRY = ["condition","fit","whs","tcost","movable","fits","suitable","replaceFirst","service","dims","make","model","purchase","life"];
+function carryFromLast(){
+  if (!cur || !cur.icsCode) return;
+  const prev = records.filter(r => r.key!==cur.key && r.icsCode===cur.icsCode && r.condition).sort((a,b) => String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
+  if (!prev) return; let n = 0;
+  for (const k of CARRY) if (F[k] && !String(cur[k]??"").trim() && String(prev[k]??"").trim()) { cur[k] = prev[k]; aiFilled.add(k); aiWhy[k] = "same as the last one, check it"; n++; }
+  if (n) { dirty = true; toast("Scores and answers copied from the last "+String(cur.icsName||"item").split(":")[0].toLowerCase()+". Change what is different."); }
+}
+
+
 /* ---------- AFM plans: the tentative spot of each asset ---------- */
 // The plans ship encrypted with the access code (maps/<plan>.tiles.bin for viewing, maps/<plan>.pdf.bin for the PDF export).
 // They are downloaded once after unlock and kept on the phone, so the map works offline.
@@ -1222,6 +1327,8 @@ function renderMap(form){
   const showPinHere = () => { const s = mv.shown; if (!s || s.p!==mv.p) { pinHere.hidden = true; return; } pinHere.hidden = false; pinHere.textContent = "Put this asset in room "+s.c;
     pinHere.onclick = async () => { await addMark({t:"pin", x:s.x, y:s.y}); pinHere.hidden = true; status.textContent = "Pinned in room "+s.c+". Tap Pin and tap the plan to place it more exactly."; }; };
   room.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); goRoom(); } });
+  if (mv.arrange) { status.textContent = "These are the items you added to "+mv.arrangeRoom+". Drag each one to where it is. Zoom in with two fingers if they are close.";
+    panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:()=>{ if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); }}, "Done placing: show the room list")); }
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
   const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
   imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { const n = await importMarks(f); toast(n ? n+" earlier mark(s) added to the plans." : "No new marks in that file."); draw(); } catch(e) { toast("That file has no marks from this app."); } };
@@ -1274,7 +1381,7 @@ function renderMap(form){
     ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = 2.2;
     ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); if (e.loc.m.some(m => m.auto)) ctx.setLineDash([4,3]); ctx.stroke(); ctx.setLineDash([]);
     const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.drawImage(im, x-z/2, y-z/2, z, z); }
-    if (label) { const t = String(e.id || e.serial || e.name || "").slice(0,22); if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
+    if (label) { const t = String(e.id || e.serial || String(e.icsName || e.name || "").split(",")[0]).slice(0,16); if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
       ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillRect(x-w/2-4, y+R+2, w+8, 15); ctx.fillStyle = col; ctx.fillText(t, x-w/2, y+R+13); } }
     ctx.restore(); hits.push({x, y, r:R, e});
   }
@@ -1324,6 +1431,7 @@ function renderMap(form){
     if (pts.size===1) { g = {x:e.offsetX, y:e.offsetY, tx:mv.tx, ty:mv.ty, t:Date.now(), moved:0};
       const pin = hasMarks(cur) && cur.loc.p===mv.p && cur.loc.m.find(m => m.t==="pin");   // the red target can be dragged with any tool
       if (pin && Math.hypot(mv.tx+pin.x*W()*mv.k-e.offsetX, mv.ty+pin.y*H()*mv.k-e.offsetY) < 30) { g.drag = pin; stroke = null; }
+      else if (mv.arrange && (() => { const h = tapHit(e.offsetX, e.offsetY); if (h && h.e && mv.arrange.has(h.e.key)) { const r = records.find(x => x.key===h.e.key); const p2 = r && r.loc && r.loc.m.find(m => m.t==="pin"); if (p2) { g.drag = p2; g.dragRec = r; return true; } } return false; })()) { stroke = null; }
       else stroke = mv.tool==="draw" ? [toWorld(e.offsetX, e.offsetY)] : null; }
     else if (pts.size===2) { stroke = null; const [a,b] = [...pts.values()]; g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx:(a[0]+b[0])/2, my:(a[1]+b[1])/2, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
     draw(); });
@@ -1337,6 +1445,8 @@ function renderMap(form){
   const up = async e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size) { if (g && g.pinch) g = null; return; }
     const G = g; g = null; if (!G || G.pinch) { stroke = null; return draw(); }
     const tap = G.moved<10 && Date.now()-G.t<600;
+    if (G.drag && G.dragRec) { if (G.moved>=4) { delete G.drag.auto; G.dragRec.updatedAt = new Date().toISOString(); Store.put(G.dragRec).catch(() => toast("Could not save that move. Try again."));
+        status.textContent = (G.dragRec.icsName||"Item").split(",")[0]+" placed. Drag the next one."; try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} } return draw(); }
     if (G.drag) { if (G.moved>=4) { delete G.drag.auto; changed("Moved. Drag it again to adjust."); try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} } return draw(); }
     if (stroke) { const s = stroke; stroke = null; if (s.length>2) { const t = tidyShape(s.map(([x,y]) => [x*W(), y*H()]));
         let x0 = 1/0, y0 = 1/0, x1 = -1/0, y1 = -1/0; for (const [x,y] of t.pts) { x0 = Math.min(x0,x); y0 = Math.min(y0,y); x1 = Math.max(x1,x); y1 = Math.max(y1,y); }
@@ -1497,7 +1607,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-07-1226";
+const PACK_VERSION = "2026-12-07-1233";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -1736,7 +1846,7 @@ function renderList(){
   const q = query.trim().toUpperCase().split(/\s+/).filter(Boolean);
   let shown = 0;
   records.forEach((r,i) => {
-    if (q.length) { const hay = [r.name,r.serial,r.barcode,r.id,r.location,r.make,r.model,r.area,r.label].join(" ").toUpperCase(); if (!q.every(t=>hay.includes(t))) return; }
+    if (q.length) { const hay = [r.name,r.serial,r.barcode,r.id,r.location,r.make,r.model,r.area,r.label,r.roomNo,r.roomName,r.icsName,r.icsCode,r.dept].join(" ").toUpperCase(); if (!q.every(t=>hay.includes(t))) return; }
     shown++;
     const m = missing(r);
     const thumb = (r.photos&&r.photos[0]) ? el("img",{class:"thumb",alt:"",loading:"lazy"}) : el("div",{class:"thumb",text:"No photo"});
@@ -1781,6 +1891,7 @@ function openEdit(rec){
     cur.name = buildName(cur);
   }
   step = curIsNew ? 0 : 1;
+  if (rec && rec._room) { if (!(rec.photos||[]).length) step = 0; if (!rec.condition) carryFromLast(); }   // made room by room: start with the photo, answers from the last one of its kind
   $("rawtext").hidden = true; renderReader();
   const carried = curIsNew ? STICKY.filter(k=>cur[k] && F[k]).map(k=>F[k].label.toLowerCase()) : [];
   $("edit-sub").textContent = carried.length ? "Same "+carried.slice(0,2).join(" and ")+" as the last asset" : (curIsNew ? "Start with a photo of the plate" : "Asset "+String(records.findIndex(r=>r.key===cur.key)+1).padStart(3,"0"));
@@ -2828,7 +2939,7 @@ function openExport(){
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
   });
 }
-const APP_VERSION = "7 Dec 2026, build 17";
+const APP_VERSION = "7 Dec 2026, build 18";
 let installEvt = null;
 const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (!$("view-list").hidden) { renderList(); maybeInstallPopup(); } });
@@ -2960,7 +3071,7 @@ function openHelp(){
 }
 
 /* ---------- wiring ---------- */
-$("btn-add").onclick = () => openEdit(null);
+$("btn-add").onclick = () => openAddChoice();
 $("btn-selcancel").onclick = endSelect; $("btn-seldel").onclick = deletePicked;
 $("btn-export").onclick = openExport;
 $("btn-help").onclick = openHelp;
