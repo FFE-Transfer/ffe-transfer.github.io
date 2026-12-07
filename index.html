@@ -1286,7 +1286,7 @@ function openRoomMode(){
       else { if (type) pal.append(el("div",{class:"cap",text:"Usually in "+(type.t.toLowerCase().startsWith("other") ? "this room" : (/^[aeiou]/i.test(type.t) ? "an " : "a ")+type.t.toLowerCase())+(type.from ? " (taken from the new building's design sheets)" : "")+". Tap once for each one there:"})); list.forEach(o => pal.append(tile(o))); }
       refreshGo(); };
     const drawTypes = () => { types.replaceChildren(...ROOM_TYPES.map(t => el("button",{type:"button",class:"optb","aria-pressed":type===t?"true":"false",onclick:()=>{ type = t; if (t.preset && !counts.size) { for (const [c,n] of Object.entries(t.preset)) if (icsByCode(c)) counts.set(c, n); info.textContent = (info.textContent ? info.textContent+" · " : "")+"Filled in like "+t.presetFrom+". Change the numbers to match this room."; } drawTypes(); drawPal(); }}, t.t))); };
-    const setRoom = () => { const c = roomCode(inp.value) || inp.value.trim().toUpperCase(); if (c===room && info.textContent) return; room = c; const nm = roomNameOf(c), s = roomSpot(c);
+    const setRoom = () => { const c = roomCode(inp.value) || inp.value.trim().toUpperCase(); if (c===room && info.textContent) return; room = c; const nm = roomNameOf(c), s = roomSpot(c); if (c && nm && inp.value!==nm) inp.value = nm;
       info.textContent = !c ? "" : [nm || c, s ? "on "+planName(s.p) : (planForRoom(c) ? "not found on the plan, you can place items yourself" : "")].filter(Boolean).join(" · ");
       const t = roomTypeFor(nm); if (t && !counts.size) { type = t; drawTypes(); }
       drawPal(); };
@@ -1602,7 +1602,7 @@ function renderMap(form){
   const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
   const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
-  const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:roomCode(cur.roomNo)||cur.roomNo||"",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
+  const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:cur.roomNo ? roomLabel(cur.roomNo) : "",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
   const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans. Check the number, or zoom in and find it."); mv.shown = s;
     if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y, roomK()); flash = [s.x, s.y, Date.now()]; showPinHere(); draw(); };
   const pinHere = el("button",{type:"button",class:"btn primary block",hidden:true,style:"margin-top:8px"});
@@ -1612,7 +1612,7 @@ function renderMap(form){
   if (mv.sel) setTimeout(() => { try { showSel(); } catch(x) {} }, 0);
   // in full screen: find a room without leaving the plan
   { const fr = el("input",{type:"text",class:"mapfroom",placeholder:"Room, e.g. MD043",autocapitalize:"characters",list:dl.id||"",value:room.value||""});
-    const go = () => { room.value = fr.value; goRoom(); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
+    const go = () => { room.value = fr.value; goRoom(); const c = roomCode(fr.value); if (c && roomNameOf(c)) fr.value = room.value = roomLabel(c); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
     fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
   if (mv.arrange) { status.textContent = "These are the items you added to "+roomLabel(mv.arrangeRoom)+". Drag each one to where it is. Zoom in with two fingers if they are close.";
     const donePlacing = () => { document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
@@ -1991,7 +1991,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-0932";
+const PACK_VERSION = "2026-12-08-0934";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3442,7 +3442,7 @@ async function loadRecords(){
     // rooms saved before the plan names were known ("MD043") get the name the plan gives them ("MD043 OFFICE")
     if (PACK && PACK.lists && PACK.lists.roomnames) for (const r of records) { if (!r.roomNo) continue;
       const lab = roomLabel(r.roomNo), rn = String(r.roomName||"").trim().toUpperCase();
-      if (lab && lab.toUpperCase()!==roomCode(r.roomNo) && (!rn || rn===String(r.roomNo).trim().toUpperCase() || rn===roomCode(r.roomNo))) { r.roomName = lab; Store.put(r).catch(()=>{}); } }
+      if (lab && lab.toUpperCase()!==roomCode(r.roomNo) && r.roomName!==lab && (!rn || rn===String(r.roomNo).trim().toUpperCase() || rn===roomCode(r.roomNo) || rn===lab.toUpperCase())) { r.roomName = lab; Store.put(r).catch(()=>{}); } }
     if (Store.cloudDown) { b.hidden = false; b.className = "banner"; b.replaceChildren("No connection. Only assets waiting on this phone are shown; new ones are kept here until you are back online. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
     else doSync(false); }
   catch(e) { b.hidden = false; b.className = "banner bad"; b.replaceChildren("Your saved assets could not be opened just now. They are still on this phone. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
