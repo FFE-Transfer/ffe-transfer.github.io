@@ -1624,6 +1624,7 @@ function renderMap(form){
   panel.append(plans, status, wrap,
     el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, dl, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")), pinHere,
     el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
+    sharedPlanCard(() => { if (cur) renderForm(); }),
     el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Bring in marks from a plan PDF"), imp);
 
   const ctx = cv.getContext("2d"); let P = null, raf = 0, flash = null, cw = 0, ch = 0, dpr = 1;
@@ -1988,7 +1989,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-0751";
+const PACK_VERSION = "2026-12-08-0800";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2273,7 +2274,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[[r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ") || "No make, model or serial yet"}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
       card.prepend(el("span",{class:"tickbox","aria-hidden":"true",text:picked.has(r.key)?"✓":""})); }
@@ -3295,7 +3296,7 @@ async function doBackup(btn, status){
   } catch(e) { if (status) status.textContent = "The backup could not be saved. Try again."; }
   finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
 }
-async function doRestore(file, status){
+async function doRestore(file, status, quiet){
   try {
     const zip = await JSZip.loadAsync(file), j = zip.file("backup.json"); if (!j) throw 0;
     const data = JSON.parse(await j.async("string")); let added = 0, kept = 0, skipped = 0, offs = 0;
@@ -3315,6 +3316,10 @@ async function doRestore(file, status){
       // deleted from a device to free space: do not bring it back, but keep its spot and details on the plan
       if (!have && goneHere[c.key] && String(goneHere[c.key]) >= String(c.updatedAt||"")) { await arcAdd([c]); skipped++; continue; }
       if (have && String(have.updatedAt||"") >= String(c.updatedAt||"")) { kept++; continue; }
+      if (data.kind==="plan") {   // a shared-plan update has no photos: keep the photos this phone has
+        const r = Object.assign({}, c, {photos: have ? (have.photos||[]) : []}); delete r.photoFiles;
+        if (!have || have._via) r._via = c._via || data.by || "another phone"; else delete r._via;   // made on another phone: its photos are there
+        const saved = await Store.put(r); const i = records.findIndex(x => x.key===saved.key); if (i>=0) records[i] = saved; else records.push(saved); added++; continue; }
       const photos = [];
       for (const name of c.photoFiles||[]) { const f = zip.file(name); if (!f) continue; const b = await f.async("blob"); photos.push(await Store.addPhoto(new Blob([b],{type:"image/jpeg"}))); }
       const r = Object.assign({}, c, {photos}); delete r.photoFiles;
@@ -3323,8 +3328,51 @@ async function doRestore(file, status){
       if (status) status.textContent = "Restoring… "+added;
     }
     records.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))); renderList();
+    if (quiet) return {added, offs};
     if (status) status.textContent = added+" asset(s) brought in."+(kept?" "+kept+" were already here and up to date.":"")+(skipped?" "+skipped+" deleted here earlier stay deleted; their spots stay on the plan.":"")+(offs?" "+offs+" spot(s) taken off the plan, as on the other device.":"");
-  } catch(e) { if (status) status.textContent = "That file is not a backup from this app."; }
+  } catch(e) { if (quiet) return null; if (status) status.textContent = "That file is not a backup from this app."; }
+}
+/* ---------- shared plan: everyone's spots and items, through a shared NSW Health OneDrive / SharePoint folder ----------
+   Each phone puts a small update file (no photos) in the folder, and brings in everyone else's. Items merge one by one,
+   newest wins, so two people working in different rooms never overwrite each other. Nothing goes anywhere but that folder. */
+const kvGet = (k, d) => { try { return JSON.parse(localStorage.getItem(NS+k) || "null") ?? d; } catch(e) { return d; } };
+const kvSet = (k, v) => { try { localStorage.setItem(NS+k, JSON.stringify(v)); } catch(e) {} };
+async function sendPlanUpdate(status){
+  if (typeof JSZip==="undefined") return toast("Reload the app and try again.");
+  const recs = records.map(r => { const c = JSON.parse(JSON.stringify(r)); delete c.photos; return c; });
+  const zip = new JSZip(), who = whoAmI() || "phone";
+  zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, kind:"plan", made:new Date().toISOString(), by:who, records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES}));
+  const blob = await zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/zip"});
+  const name = "Shared plan - "+winSafe(who,30)+" - "+today()+" "+new Date().toTimeString().slice(0,8).replace(/:/g,"")+".zip";
+  const file = new File([blob], name, {type:"application/zip"});
+  try { if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:name});
+      kvSet("plansent", new Date().toISOString()); if (status) status.textContent = "Sent. In the list, it should have gone to OneDrive, into the shared plan folder."; return; } } catch(e) { if (e && e.name==="AbortError") { if (status) status.textContent = "Not sent."; return; } }
+  await saveFile(name, blob); kvSet("plansent", new Date().toISOString());
+  if (status) status.textContent = "Saved as “"+name+"” (usually in Downloads). Move it into the shared plan folder in OneDrive.";
+}
+async function getPlanUpdates(files, status){
+  const done = kvGet("plangot", {}); let n = 0, items = 0, offs = 0, bad = 0, same = 0;
+  for (const f of files) { const id = f.name+"|"+f.size+"|"+f.lastModified; if (done[id]) { same++; continue; }
+    if (status) status.textContent = "Bringing in "+f.name+"…";
+    const r = await doRestore(f, null, true); if (!r) { bad++; continue; } done[id] = Date.now(); n++; items += r.added; offs += r.offs; }
+  kvSet("plangot", done); kvSet("plangotat", new Date().toISOString()); renderList();
+  if (status) status.textContent = (n ? n+" update file(s) brought in: "+items+" item(s) new or changed"+(offs?", "+offs+" taken off the plan":"")+"." : "Nothing new.")+(same?" "+same+" file(s) were already brought in.":"")+(bad?" "+bad+" file(s) were not from this app.":"");
+}
+function sharedPlanCard(after){
+  const status = el("div",{class:"note",role:"status"}), sent = kvGet("plansent",""), got = kvGet("plangotat","");
+  const inp = el("input",{type:"file",accept:".zip,application/zip",multiple:true,hidden:true});
+  inp.onchange = async () => { const fs = [...inp.files]; inp.value = ""; if (fs.length) { await getPlanUpdates(fs, status); if (after) after(); } };
+  return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
+    el("p",{text:"Everyone works on the same plan through one shared NSW Health OneDrive folder. Two people can do different rooms at the same time."}),
+    el("button",{type:"button",class:"btn primary block",text:"Send my updates to the shared folder",onclick:()=>sendPlanUpdate(status)}),
+    el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Get everyone's updates",onclick:()=>inp.click()}), inp,
+    el("details",{style:"margin-top:8px"}, el("summary",{text:"How"}), el("ol",{class:"steps",style:"margin-top:8px"},
+      el("li",{text:"Once: make a OneDrive folder for the team (for example “FFE shared plan”) and share it with everyone. Have the OneDrive app on the phone, signed in with your NSW Health account."}),
+      el("li",{text:"Send my updates: choose OneDrive in the list, then the shared folder, then Upload."}),
+      el("li",{text:"Get everyone's updates: tap Browse or the menu, choose OneDrive, open the shared folder and select all the files. Files already brought in are skipped."}),
+      el("li",{text:"Each item keeps its newest version. Photos stay on the phone that took them; the plan spots and details are shared."}))),
+    el("p",{class:"note",text:[sent ? "Last sent: "+sent.slice(0,16).replace("T"," ")+"." : "Not sent yet.", got ? "Last got: "+got.slice(0,16).replace("T"," ")+"." : ""].filter(Boolean).join(" ")}),
+    status);
 }
 function backupCard(){
   const status = el("div",{class:"note",role:"status"}), n = notBackedUp(), t = lastBackup();
@@ -3347,7 +3395,7 @@ function openHelp(){
     const p = await getPack();
     body.append(
       ...(whoAmI() ? [el("p",{class:"note",text:"Unlocked as "+whoAmI()+". New assets are marked as captured by "+whoAmI()+"."})] : []),
-      installCard(), backupCard(), await bioCard(),
+      installCard(), sharedPlanCard(), backupCard(), await bioCard(),
       el("div",{class:"opt"}, el("h3",{text:"Where your work is kept"}),
         el("p",{text:"Assets and photos are stored on this phone only, inside this app. "+("Photos are read on this phone. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
       el("div",{class:"opt"}, el("h3",{text:"Getting the data into "+TEXT.target}),
