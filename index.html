@@ -1441,22 +1441,32 @@ function openBatch(){
   openSheet("Photos of many rooms", (body, close) => {
     const pf = el("input",{type:"file",accept:"image/*,.zip,.rar,application/zip,application/vnd.rar,application/x-rar-compressed",multiple:true,hidden:true}), msg = el("div",{class:"note",style:"font-size:16px;margin:8px 0"}), out = el("div");
     const pd = el("input",{type:"file",multiple:true,hidden:true}); pd.setAttribute("webkitdirectory",""); pd.setAttribute("directory","");
-    const pick = el("button",{type:"button",class:"btn primary block",text:"Choose photos, or a zip or rar file",onclick:()=>pf.click()});
+    const pick = el("button",{type:"button",class:"btn primary block",text:"Choose photos, or zip / rar files",onclick:()=>pf.click()});
     const pickDir = el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Choose folder/s",onclick:()=>pd.click()});
-    const drop = el("div",{class:"dropzone",text:"Or drag room folders here from File Explorer. Select several with Ctrl or Shift, then drag them in together."});
+    const drop = el("div",{class:"dropzone",text:"Or drag them here from File Explorer: photos, zip or rar files, or room folders, one or many (select with Ctrl or Shift, then drag them in together). The folder window above takes one folder at a time: use Add another folder for more."});
+    const pending = [], pendBox = el("div",{class:"opt",hidden:true,style:"margin-top:10px"});
     body.append(el("p",{text:"Choose all the photos at once, for example 100. Each photo needs the room number written on it, at the top or bottom (for example MD004 or MD004 Office). A photo with no room number goes with the photo before it. Or use one folder per room, each named with the room number (for example MD003), in a zip or rar file, or as folders: then the folder decides the room. Choosing a folder that holds the room folders brings them all in."}),
-      el("p",{class:"note",text:"The app finds the items in each room's photos and makes draft items in that room, on the plan. You check and finish them later. Only photograph rooms with nobody in them."}), pick, pf, ...(matchMedia("(pointer:fine)").matches ? [pickDir, pd, drop]
+      el("p",{class:"note",text:"The app finds the items in each room's photos and makes draft items in that room, on the plan. You check and finish them later. Only photograph rooms with nobody in them."}), pick, pf, ...(matchMedia("(pointer:fine)").matches ? [pickDir, pd, drop, pendBox]
         : [el("p",{class:"note",style:"margin-top:8px",text:"On a phone: long-press to select many photos in the picker. For room folders, put them in a zip or rar file first (phones cannot pick a whole folder in an app)."})]), msg, out);
     // every way in gives a list of {file, path}; the folders in the path can name the room
     const fromDrop = async dt => { const out2 = [], walk = (en, path) => new Promise(res => {
         if (en.isFile) en.file(f => { out2.push({file:f, path:path+f.name}); res(); }, () => res());
         else if (en.isDirectory) { const rd = en.createReader(), all = []; const more = () => rd.readEntries(async es => { if (!es.length) { for (const e of all) await walk(e, path+en.name+"/"); res(); } else { all.push(...es); more(); } }, () => res()); more(); }
         else res(); });
-      for (const it of [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean)) await walk(it, ""); return out2; };
+      const ents = [...(dt.items||[])].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+      if (!ents.length) return [...(dt.files||[])].map(f => ({file:f, path:f.name}));   // plain files only
+      for (const it of ents) await walk(it, ""); return out2; };
     drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
     drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-    drop.addEventListener("drop", async e => { e.preventDefault(); drop.classList.remove("over"); run(await fromDrop(e.dataTransfer)); });
-    pd.onchange = () => { const L = [...pd.files].map(f => ({file:f, path:f.webkitRelativePath || f.name})); pd.value = ""; run(L); };
+    // folders are collected first (the folder window takes one at a time), then read together
+    const showPending = () => { const tops = [...new Set(pending.map(x => x.path.split("/")[0]))];
+      pendBox.hidden = !pending.length; if (!pending.length) return;
+      pendBox.replaceChildren(el("b",{text:tops.length+" folder"+(tops.length>1?"s":"")+" or file"+(tops.length>1?"s":"")+" ready"+(pending.length>tops.length ? " ("+pending.length+" files in all)" : "")}),
+        el("div",{class:"note",style:"margin:4px 0 8px",text:tops.join(", ")}),
+        el("div",{class:"row2"}, el("button",{type:"button",class:"btn",text:"Add another folder",onclick:()=>pd.click()}),
+          el("button",{type:"button",class:"btn primary",text:"Read "+(tops.length>1 ? "all "+tops.length : "it"),onclick:()=>{ const L = pending.splice(0); pendBox.hidden = true; run(L); }}))); };
+    drop.addEventListener("drop", async e => { e.preventDefault(); drop.classList.remove("over"); pending.push(...await fromDrop(e.dataTransfer)); showPending(); });
+    pd.onchange = () => { pending.push(...[...pd.files].map(f => ({file:f, path:f.webkitRelativePath || f.name}))); pd.value = ""; showPending(); };
     pf.onchange = () => { const L = [...pf.files].map(f => ({file:f, path:f.name})); pf.value = ""; run(L); };
     const run = async entries => { if (!entries.length) return; pick.disabled = pickDir.disabled = true; out.replaceChildren();
       try {
@@ -2313,7 +2323,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1352";
+const PACK_VERSION = "2026-12-08-1358";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
