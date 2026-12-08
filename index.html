@@ -1466,7 +1466,7 @@ function openRoomList(){
 // in any one photo is kept, so the same item photographed twice is not counted twice. Bar codes and asset numbers are
 // read from every photo and each is listed once. Photos are not kept.
 let REC = null;
-const LABELS_V = "ce77567294";   // set when the app is built: a new recogniser list is fetched once, then kept on the phone
+const LABELS_V = "4a1ca700cb";   // set when the app is built: a new recogniser list is fetched once, then kept on the phone
 async function getRec(onStep){
   if (REC) return REC;
   onStep && onStep("Getting photo recognition ready (first time only)…");
@@ -1499,7 +1499,8 @@ function readDetail(rec, code, crops){
       const sims = q.o.map(o => { let d = 0; const t = rec.AV[o.i]; for (let j=0;j<rec.D;j++) d += t[j]*e[j]; return d; });
       sims.forEach((v, k) => { const rest = sims.filter((_,m) => m!==k), gap = v - rest.reduce((a,b)=>a+b,0)/rest.length; if (gap > bv) { bv = gap; bi = k; } }); }
     if (q.k==="height" && q.o[bi].v==="adj" && bv < 0.06) bi = q.o.findIndex(o => o.v==="fixed");   // fixed height unless the lifting legs are clear
-    if (q.k==="kind" && q.o[bi].v==="wire" && !STORE_ANY && bv < 0.06) bi = q.o.findIndex(o => o.v==="book");   // outside a store, a bookcase unless the wire shelves are clear
+    if (q.k==="kind" && q.o[bi].v==="wire" && !STORE_ANY && bv < 0.06) bi = q.o.findIndex(o => o.v==="book");
+    if (f.t==="Cupboard" && q.k==="wheels" && q.o[bi].v==="mobile" && bv < 0.06) bi = q.o.findIndex(o => o.v==="fixed");   // tall cupboards stand on the floor unless the castors are clear   // outside a store, a bookcase unless the wire shelves are clear
     ans[q.k] = q.o[bi].v; sure[q.k] = bv > 0.035; }
   return {fi, ans, sure, code: famResolve(f, ans) || code}; }
 async function embedRegion(rec, img, sx, sy, sw, sh){
@@ -1777,9 +1778,12 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
 // dRofus number, sub-group and sub-group code for an item, from ICS 1.11 or the FFE lists (our own NOICS- items have no dRofus number)
 function drofusOf(code){ const c = String(code||""); if (!c || /^NOICS/i.test(c)) return null; const gc = c.split("-")[0];
   const g = (PACK.lists.ics||[]).find(o => o.gc===gc); return {icsCode:c, icsGroupCode:gc, icsGroup:g ? (g.sg||g.g||"") : ""}; }
-function fillDrofus(r){ let ch = false; if (!r || !r.icsName) return false;
+const RENAMED = {"NOICS-SN-01": "FIJO-118"};   // made-up codes later found in ICS 1.11 (the metal tall double-door cupboard)
+function fillDrofus(r){ let ch = false; if (!r) return false;
+  const nc = RENAMED[r.drawnCode]; if (nc) { const o = (PACK.lists.ics||[]).find(x => x.c===nc); if (o) { const old = r.icsName; r.icsName = o.n; r.icsCode = nc; delete r.notIcs; delete r.drawnCode; r.icsGroup = ""; r.icsGroupCode = ""; if (!r.nameManual && (!r.name || r.name===old)) r.name = o.n; ch = true; } }
+  if (!r.icsName) return ch;
   let code = r.icsCode || ""; if (!code) { const o = (PACK.lists.ics||[]).find(o => o.n===r.icsName); code = o ? o.c : (r.drawnCode||""); }
-  const d = drofusOf(code); if (!d) return false;
+  const d = drofusOf(code); if (!d) return ch;
   for (const [k, v] of Object.entries(d)) if (v && !String(r[k]||"").trim()) { r[k] = v; ch = true; } return ch; }
 async function addAssetsIn(room, counts){
   const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let keys = [];
@@ -1987,6 +1991,7 @@ function renderMap(form){
       if (mine && !mv.roomOnly) { if (how==="all") { await deleteCurNow(); return; } cur.loc = {p:mv.p, m:[], off:true}; }
       renderList(); changed(how==="spot" ? "Plan spots in "+roomLabel(rm)+" deleted. The entries are still in your list." : "Everything in "+roomLabel(rm)+" deleted."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     el("button",{type:"button",class:"mtool mtadd",onclick:()=>addItemSheet()}, ico('<path d="M12 5v14M5 12h14"/>'), el("span",{text:"Add item"})),
+    mv.roomOnly ? el("button",{type:"button",class:"mtool",title:"Send your plan updates, or get everyone's",onclick:openSharedPlan}, ico('<path d="M7 7h10l-3-3M17 17H7l3 3"/>'), el("span",{text:"Shared"})) : "",
     el("button",{type:"button",class:"mtool mtrot",title:"Turn the plan a quarter turn",onclick:()=>{ const [x, y] = cw ? toWorld(cw/2, ch/2) : [0.5, 0.5]; mv.rot = ((mv.rot||0)+1)%4; kvSet("planrot:"+mv.p, mv.rot); size(); if (mv.k) focusOn(x, y, mv.k); draw(); }}, ico('<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>'), el("span",{text:"Rotate"})),
     el("button",{type:"button",class:"mtool mtphoto",onclick:()=>photosSheet()}, ico('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'), el("span",{text:"Photos"})),
     full);
@@ -2040,7 +2045,6 @@ function renderMap(form){
   panel.append(plans, status, wrap,
     el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, dl, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")), pinHere,
     el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
-    sharedPlanCard(() => { if (cur) renderForm(); }),
     el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Bring in marks from a plan PDF"), imp);
 
   const ctx = cv.getContext("2d"); let P = null, raf = 0, flash = null, cw = 0, ch = 0, PW = 0, PH = 0, dpr = 1;
@@ -2619,7 +2623,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0928";
+const PACK_VERSION = "2026-12-09-1005";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2944,6 +2948,7 @@ function renderList(){
   const tile = (n, label, cls) => el("div",{class:"stat "+(cls||"")}, el("b",{text:String(n)}), el("span",{text:label}));
   stats.append(tile(records.length, records.length===1?"asset":"assets"), tile(records.length-need, "ready", records.length-need?"good":""), tile(need, "to finish", need?"warn":""));
   sum.append(el("span",{class:"chip",text:"Saved on this device"}));
+  if (MAPS) sum.append(el("button",{type:"button",class:"chip",style:"border:0;min-height:32px;cursor:pointer",title:"Send your plan updates to the shared folder, or get everyone's",text:"⇅ Shared plan",onclick:openSharedPlan}));
   { const nb = notBackedUp(); if (nb) sum.append(el("button",{type:"button",class:"chip warn",style:"border:0;min-height:32px",text:nb+" not backed up · Back up",onclick:()=>doBackup(null,null)})); }
   if (installEvt && !isInstalled()) sum.append(el("button",{type:"button",class:"chip ai",style:"border:0;min-height:32px",text:"Install app",onclick:doInstall}));
   $("searchbox").hidden = records.length<4;
@@ -4245,6 +4250,8 @@ async function getPlanUpdates(files, status){
   kvSet("plangot", done); kvSet("plangotat", new Date().toISOString()); renderList();
   if (status) status.textContent = (n ? n+" update file(s) brought in: "+items+" item(s) new or changed"+(offs?", "+offs+" taken off the plan":"")+"." : "Nothing new.")+(same?" "+same+" file(s) were already brought in.":"")+(bad?" "+bad+" file(s) were not from this app.":"");
 }
+// the shared plan lives outside the item screens: on the list, and as a tool on the full-screen plan
+function openSharedPlan(){ openSheet("Shared plan", body => body.append(sharedPlanCard(() => { renderList(); if (MV && cur) renderForm(); }))); }
 function sharedPlanCard(after){
   const status = el("div",{class:"note",role:"status"}), sent = kvGet("plansent",""), got = kvGet("plangotat","");
   const inp = el("input",{type:"file",accept:".zip,application/zip",multiple:true,hidden:true});
