@@ -1177,7 +1177,11 @@ let cardsAnim = "";
 /* ---------- Room by room: pick the room, tap in what is in it, place them on the plan, then go through the list ---------- */
 let ROOM_TYPES = [], FFE_EXTRA = [];   // FFE_EXTRA: items in the new-building FFE lists that are not in ICS 1.11
 // items drawn in a room on the architect's room sheets; ones without an ICS 1.11 row become extra items (flagged red)
-const NOT_TX = new Set(["MMGE-015","MMGE-016","MMGE-024","MMGE-025","FQGE-011"]);   // not transferrable: commodes, shower chairs, shower curtain
+// not transferred: commodes, shower chairs, shower curtain; and waste bins of every kind (infection control, owner 8 Dec 2026)
+const NOT_TX_CODES = new Set(["MMGE-015","MMGE-016","MMGE-024","MMGE-025","FQGE-011"]), NOT_TX_RE = /^BIN: (waste|recycling|nappy)/i, NOT_TX_MEMO = new Map();
+const NOT_TX = { has(c){ if (!c) return false; if (NOT_TX_CODES.has(c)) return true; if (NOT_TX_MEMO.has(c)) return NOT_TX_MEMO.get(c);
+  const o = (typeof PACK!=="undefined" && PACK && PACK.lists && (PACK.lists.ics||[]).find(x => x.c===c)) || EXTRA.get(c); if (!o) return false;
+  const v = NOT_TX_RE.test(o.n||""); NOT_TX_MEMO.set(c, v); return v; } };   // not transferrable: commodes, shower chairs, shower curtain
 const notTx = r => !!r && NOT_TX.has(r.icsCode||r.drawnCode||"");
 const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered as suggestions (they can still be typed)
 const EXTRA = new Map();
@@ -2330,7 +2334,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1435";
+const PACK_VERSION = "2026-12-08-1442";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
