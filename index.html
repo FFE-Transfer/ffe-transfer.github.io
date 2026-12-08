@@ -563,7 +563,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.bounds) BOUNDS = c.bounds; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.extraItems) FFE_EXTRA = c.extraItems; if (c.bounds) BOUNDS = c.bounds; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -1170,7 +1170,7 @@ function renderCards(st, panel){
 let cardsAnim = "";
 
 /* ---------- Room by room: pick the room, tap in what is in it, place them on the plan, then go through the list ---------- */
-let ROOM_TYPES = [];
+let ROOM_TYPES = [], FFE_EXTRA = [];   // FFE_EXTRA: items in the new-building FFE lists that are not in ICS 1.11
 // items drawn in a room on the architect's room sheets; ones without an ICS 1.11 row become extra items (flagged red)
 const NOT_TX = new Set(["MMGE-015","MMGE-016","MMGE-024","MMGE-025","FQGE-011"]);   // not transferrable: commodes, shower chairs, shower curtain
 const notTx = r => !!r && NOT_TX.has(r.icsCode||r.drawnCode||"");
@@ -1248,7 +1248,8 @@ const roomOfKey = k => ((cur && cur.key===k) ? cur : records.find(r => r.key===k
 function outsideRoom(r){ const b = BOUNDS[r && r.roomNo]; if (!b || !hasMarks(r) || r.loc.p!==b.p) return false;
   return r.loc.m.some(m => m.t==="pin" && !m.auto && !inPoly(m.x, m.y, b.pts)); }
 const icsByCode = c => (PACK.lists.ics || []).find(o => o.c===c) || EXTRA.get(c);
-function regExtras(){ for (const t of ROOM_TYPES) for (const e of (t.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1}); }
+function regExtras(){ for (const t of ROOM_TYPES) for (const e of (t.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1});
+  for (const e of FFE_EXTRA) { const o = EXTRA.get(e.c) || {c:e.c, n:e.n, t:e.n, extra:1}; o.bg = e.bg; o.mm = e.mm; o.src = "the "+e.src+" FFE list"; if (!isAttached(Object.assign({gc:e.c.slice(0,4)}, o))) EXTRA.set(e.c, o); } }
 const roomNameOf = code => { const L = PACK.lists.roomnames || []; const o = L.find(x => x.c===code); return o ? o.nm : ""; };
 // a room as the plan labels it, e.g. "MD043 OFFICE", so the room's use is plain to see
 const roomLabel = v => { const c = roomCode(v) || String(v||"").trim().toUpperCase(); const n = c && roomNameOf(c); return n && n.toUpperCase()!==c ? n : (c || String(v||"")); };
@@ -1998,7 +1999,7 @@ function renderMap(form){
       const msg = el("div",{class:"note",style:"margin:6px 0"}), list = el("div",{class:"rpal",style:"max-height:34vh;overflow:auto"});
       const row = (o, why) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
         return el("button",{type:"button",class:"radd",style:"width:100%",onclick:()=>place(o)}, art,
-          el("span",{class:"rname"}, el("span",{text:o.n}), el("small",{style:"display:block;opacity:.7;font-weight:500",text:o.c+(why ? " · "+why : "")}, o.extra ? el("span",{class:"chip bad",style:"font-size:12px;margin-left:6px;vertical-align:middle",text:"Not in ICS 1.11"}) : "")),
+          el("span",{class:"rname"}, el("span",{text:o.n}), el("small",{style:"display:block;opacity:.7;font-weight:500",text:o.c+(why ? " · "+why : (o.src ? " · from "+o.src : ""))}, o.extra ? el("span",{class:"chip bad",style:"font-size:12px;margin-left:6px;vertical-align:middle",text:"Not in ICS 1.11"}) : "")),
           el("span",{class:"rplus",text:"+"})); };
       const head = t => el("div",{class:"cap",style:"margin:10px 0 4px;font-weight:700",text:t});
       // two lists that scroll on their own: what matches the words typed (exact first, then other names for the same thing),
@@ -2215,7 +2216,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1254";
+const PACK_VERSION = "2026-12-08-1259";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2250,10 +2251,10 @@ async function contentKey(){
 }
 // Items fixed to the wall, ceiling or floor are not part of the transfer: only group 2 and 3 items that can be moved
 // (plugged in is fine, e.g. a fridge on a power point). Same rule as tools/attached.py.
-const ATTACHED = /\b(wall|ceiling|pendant|bulkhead|surface)[ -]?mount|^(BLACKBOARD|NOTICEBOARD|WHITEBOARD|NOTICEBOARD\/WHITEBOARD): fixed|^MIRROR: hinged|^PENDANT:|^SERVICES PANEL|^CURTAIN:|^GATE:|^LASER: positioning|^LIGHT: operating, (2 arm|single, 550)|fixed pedestal|^TABLE: patient, fixed/i;
+const ATTACHED = /\b(wall|ceiling|pendant|bulkhead|surface)[ -]?mount|^(BLACKBOARD|NOTICEBOARD|WHITEBOARD|NOTICEBOARD\/WHITEBOARD): fixed|^MIRROR: hinged|^PENDANT:|^SERVICES PANEL|^CURTAIN:|^GATE:|^LASER: positioning|^LIGHT: operating, (2 arm|single, 550)|fixed pedestal|^TABLE: patient, fixed|^WASHER SANITISER|^CONTROL PANEL/i;
 const ON_MOVABLE = /(crib|trolley|desk|underdesk|chair|bed) mounted|attached to bed/i;
 const isAttached = o => { const n = String(o && o.n || ""); return !!o && (o.bg==="1" || (ATTACHED.test(n) && !ON_MOVABLE.test(n)) || ((o.gc==="FIDI" || o.gc==="FIHR") && o.bg==="2" && !ON_MOVABLE.test(n))); };
-function dropAttached(p){ if (p && p.lists && p.lists.ics && !p._trim) { p.lists.ics = p.lists.ics.filter(o => !isAttached(o)); p._trim = 1; } }
+function dropAttached(p){ try { regExtras(); } catch(e) {} if (p && p.lists && p.lists.ics && !p._trim) { p.lists.ics = p.lists.ics.filter(o => !isAttached(o)); p._trim = 1; } }
 async function openPack(code){
   let p = await Store.getKV("lists"); if (p && p.fmt!==2) p = null;
   if (!p && !code && savedCode()) { try { p = await fetchPack(savedCode()); await Store.setKV("lists", p); } catch(e) { p = null; } }   // works offline: the lists file is kept on the phone
@@ -3254,7 +3255,7 @@ function openPicker(k){
       body.append(el("div",{class:"pickphoto"}, im, el("div",{class:"note",text:"Your photo. Compare it with the drawing beside each item."}))); }
     body.append(input, res);
     input.addEventListener("keydown", e => { if (e.key==="Enter") { const b = res.querySelector("button:not(.free)") || res.querySelector("button"); if (b) { e.preventDefault(); b.click(); } } });
-    const choose = v => { cur[k] = v; dirty = true; aiFilled.delete(k); lkMine.delete(k);
+    const choose = v => { cur[k] = v; dirty = true; aiFilled.delete(k); lkMine.delete(k); if (k==="icsName") { delete cur.notIcs; delete cur.drawnCode; }
       const pf = PICKFILL[k]; if (pf && L.meta) { const o = L.meta.find(x => x.t===v);
         if (o) { if (pf.store) cur[k] = o[pf.store];
           for (const [f,pr] of Object.entries(pf.fill||{})) if (F[f]) { cur[f] = o[pr]!=null ? String(o[pr]) : ""; aiFilled.add(f); aiWhy[f] = pf.why || "from the list"; lkMine.delete(f); } }
@@ -3289,6 +3290,13 @@ function openPicker(k){
       const seen = new Set();
       for (const v of items) { const key = show(v).replace(/\s+/g," ").toUpperCase(); if (seen.has(key)) continue; seen.add(key); const o = PICKFILL[k] && L.meta ? L.meta.find(x=>x.t===v) : null;
         const b = el("button",{type:"button",onclick:()=>choose(v)}, show(v)); if (o && ITEM_ART && k===ITEM_ART.key) { b.classList.add("artrow"); b.insertAdjacentHTML("afterbegin", artFor(o.n||v)); } res.append(b); }
+      if (q && f.src==="ics") { const ws = q.toLowerCase().replace(/[^a-z0-9\s\-\/]+/g," ").split(/\s+/).filter(Boolean);
+        const ex = [...EXTRA.values()].filter(o => !NOT_TX.has(o.c) && ws.every(w => (o.n+" "+o.c).toLowerCase().includes(w))).slice(0,25);
+        if (ex.length) { res.append(el("div",{class:"note",style:"padding:10px 0 4px;font-weight:700",text:"Not in ICS 1.11 (from the new-building FFE lists)"}));
+          for (const o of ex) { const b = el("button",{type:"button",onclick:()=>{ cur.icsName = o.n; cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; for (const g of ["icsGroup","icsGroupCode"]) if (F[g]) cur[g] = ""; if (F.bg) cur.bg = o.bg || "";
+              aiFilled.delete("icsName"); lkMine.delete("icsName"); dirty = true; if (!cur.nameManual) cur.name = buildName(cur); close(); renderForm(); }},
+              el("span",{text:o.n}), el("small",{style:"display:block;opacity:.75",text:o.c+(o.mm && o.mm.length ? " · e.g. "+o.mm[0] : "")}), el("span",{class:"chip bad",style:"font-size:12px",text:"Not in ICS 1.11"}));
+            if (ITEM_ART && k===ITEM_ART.key) { b.classList.add("artrow"); b.insertAdjacentHTML("afterbegin", artFor(o.n)); } res.append(b); } } }
       if (q && !items.some(v=>v.trim().toUpperCase()===q.toUpperCase())) res.append(el("button",{type:"button",class:"free",onclick:()=>choose(q)}, "Use “"+q+"” as typed", el("small",{text:S.free || "Not in the template list. The data load may reject it."})));
     };
     let t; input.addEventListener("input",()=>{ clearTimeout(t); t=setTimeout(draw,120); });
