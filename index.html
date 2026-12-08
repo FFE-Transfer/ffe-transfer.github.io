@@ -245,6 +245,14 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
 /* landscape phone: the top bar, room box and tools share one band, so the plan gets the height */
 @media (orientation:landscape) and (max-height:560px){
   body{font-size:14px}
+  /* the asset screen: header scrolls away, slim step dots and buttons, so the content and the plan have room */
+  .top{position:static} .top h1{font-size:16px} .top p{font-size:12px} .top .row{padding-top:4px;padding-bottom:2px} .top .iconb,.top .textb{min-height:38px;min-width:38px}
+  .stepper{padding-bottom:4px;gap:0} .stepb{min-height:30px;gap:2px} .stepb .n,.stepper.many .stepb .n{width:24px;height:24px;font-size:12px} .stepb::before{right:calc(50% + 13px);width:calc(100% - 22px)}
+  .stepname{font-size:13px;padding-top:0}
+  .bar{padding:4px 0 6px} .bar .btn{min-height:42px !important;font-size:15px !important}
+  .editpad{padding-bottom:70px}
+  .mapwrap:not(.full) .mapcv{height:calc(100dvh - 200px);min-height:150px}
+  .panel .mapplans, .panel .mapwrap:not(.full) ~ .mapchk{display:none} .panel:has(.mapwrap) > .note:first-of-type{display:none}   /* plan choice is inside the full-screen plan */
   .mapwrap.full{display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   .mapwrap.full .mapfbar{grid-column:1/-1;grid-row:1;padding:3px 8px;padding-left:max(8px, env(safe-area-inset-left));gap:8px}
   .mapwrap.full .mapfbar small{display:none} .mapfwhere b{font-size:14px} .mapfwhere b::after{content:"  ▾";opacity:.8}
@@ -269,7 +277,8 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
 .mapwrap:not(.full) .mtools{display:none}
 .mapwrap:not(.full) .mapcv{height:220px;pointer-events:none}
 .mapprev{position:absolute;inset:0;width:100%;border:0;background:rgba(15,59,51,.08);display:flex;align-items:flex-end;justify-content:center;padding:12px;cursor:pointer}
-.mapprev span{background:#0f3b33;color:#fff;font:700 15.5px/1.2 inherit;padding:12px 20px;border-radius:12px}
+.mapprev span{background:#0f3b33;color:#fff;font:700 15.5px/1.2 inherit;padding:12px 20px;border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+.mapprev{align-items:center !important}
 .mapwrap.full .mapprev{display:none}
 body.mapfull{overflow:hidden}
 .mapchk{display:flex;gap:10px;align-items:center;margin:12px 0 4px;font-size:13.5px}
@@ -1902,7 +1911,7 @@ function renderMap(form){
     el("button",{type:"button",class:"btn primary mapfdone",text:"Done",onclick:()=>full.click()}));
   const fmsg = el("div",{class:"mapfmsg",role:"status"}); let fmT = 0; const fmShow = () => { fmsg.textContent = status.textContent; fmsg.classList.remove("gone"); clearTimeout(fmT); fmT = setTimeout(() => fmsg.classList.add("gone"), 6000); };
   new MutationObserver(fmShow).observe(status, {childList:true, characterData:true, subtree:true}); fmShow();
-  const prev = el("button",{type:"button",class:"mapprev",onclick:()=>{ document.body.classList.add("mapfull"); renderForm(); }}, el("span",{text:"Tap to open the plan"}));
+  const prev = el("button",{type:"button",class:"mapprev",onclick:()=>{ document.body.classList.add("mapfull"); renderForm(); }}, el("span",{text:"Open the plan"}));
   const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev);
   if (mv.whole) wrap.classList.add("whole");
   for (const b of tools.querySelectorAll(".mtool")) { const t = b.textContent.trim(); if (t && !b.getAttribute("aria-label")) b.setAttribute("aria-label", t); if (!b.title) b.title = t; }   // names stay when only the icons show
@@ -2520,7 +2529,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1814";
+const PACK_VERSION = "2026-12-08-1820";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
