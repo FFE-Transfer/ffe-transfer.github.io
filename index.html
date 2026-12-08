@@ -228,6 +228,7 @@ html{scroll-behavior:smooth}
 .dropzone{margin-top:10px;padding:22px 14px;border:2px dashed var(--line);border-radius:14px;text-align:center;opacity:.85} .dropzone.over{border-color:var(--accent);background:var(--accent-soft)}
 .roomhead{display:flex;align-items:center;gap:10px;margin:14px 2px 6px;padding:8px 10px;border-left:4px solid var(--accent);background:var(--accent-soft);border-radius:10px}
 .photo .mv{left:4px;right:auto}
+button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-radius:10px;text-align:left;cursor:pointer;font:inherit;min-height:40px}
 .mapfwhere{display:flex;flex-direction:column;align-items:flex-start;padding:2px 10px;line-height:1.15;min-width:0} .mapfwhere small{opacity:.7;font-size:11px} .mapfwhere b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
 /* plan full screen, tidy on phones */
 .mapfplans{display:flex;flex-direction:column;flex:0 1 auto;min-width:0;gap:1px;color:#fff} .mapfplans small{font-size:10px;opacity:.75}
@@ -243,10 +244,18 @@ html{scroll-behavior:smooth}
 .chip.ok{background:var(--ok-soft, #d8f0e6);color:var(--ok, #0b6b4d)}
 /* landscape phone: the top bar, room box and tools share one band, so the plan gets the height */
 @media (orientation:landscape) and (max-height:560px){
-  .mapwrap.full{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
-  .mapwrap.full .mapfbar{grid-column:1;grid-row:1} .mapwrap.full .mapffind{grid-column:2;grid-row:1;align-items:center}
-  .mapwrap.full .mtools{grid-column:1/-1;grid-row:2;padding:3px} .mapwrap.full .mtool{min-height:36px;flex-direction:row;gap:6px;justify-content:center}
-  .mapwrap.full .mapcv{grid-column:1/-1;grid-row:3;height:100%}
+  body{font-size:14px}
+  .mapwrap.full{display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .mapwrap.full .mapfbar{grid-column:1/-1;grid-row:1;padding:3px 8px;padding-left:max(8px, env(safe-area-inset-left));gap:8px}
+  .mapwrap.full .mapfbar small{display:none} .mapfwhere b{font-size:14px} .mapfwhere b::after{content:"  ▾";opacity:.8}
+  .mapwrap.full .mapfbar .mapfwhere{flex:0 1 auto;min-height:34px;justify-content:center;padding:0 12px} .mapwrap.full .mapfbar{justify-content:space-between}
+  .sheet .rpal .radd{min-height:44px !important;padding-top:4px !important;padding-bottom:4px !important} .mfsel{min-height:34px;font-size:13px;max-width:32vw} .mapfdone{min-height:34px;padding:0 14px;font-size:14px}
+  .mapwrap.full.whole .mapffind{display:none} .mapwrap.full:not(.whole) .mapffind{grid-column:1/-1}
+  .mapwrap.full .mtools{grid-column:1;grid-row:2;flex-direction:column;overflow-y:auto;overflow-x:hidden;padding:3px;gap:3px;border-bottom:0;border-right:1px solid var(--line)}
+  .mapwrap.full .mtool{flex:0 0 auto;min-height:42px;padding:4px 0} .mapwrap.full .mtool > span:not(.mi){display:none}
+  .mapwrap.full .mapcv{grid-column:2;grid-row:2;height:100%}
+  .mapwrap.full .mapfmsg:not(:empty){font-size:12.5px;padding:6px 10px;left:62px}
+  .mapwrap.full .mselbar .mtool{min-height:38px;font-size:11px} .mapwrap.full .mselbar b{font-size:14px} .mapwrap.full .mselbar small{font-size:11.5px}
   .mapwrap.full .mselbar{max-height:60%} .sheet{max-height:96dvh}
   .sheet .rpal{max-height:42dvh !important}
 }
@@ -1895,6 +1904,8 @@ function renderMap(form){
   new MutationObserver(fmShow).observe(status, {childList:true, characterData:true, subtree:true}); fmShow();
   const prev = el("button",{type:"button",class:"mapprev",onclick:()=>{ document.body.classList.add("mapfull"); renderForm(); }}, el("span",{text:"Tap to open the plan"}));
   const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev);
+  if (mv.whole) wrap.classList.add("whole");
+  for (const b of tools.querySelectorAll(".mtool")) { const t = b.textContent.trim(); if (t && !b.getAttribute("aria-label")) b.setAttribute("aria-label", t); if (!b.title) b.title = t; }   // names stay when only the icons show
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
   const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
   const room = roomFill(el("input",{type:"text",placeholder:"Room, e.g. RH025",value:cur.roomNo ? roomLabel(cur.roomNo) : "",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"}));
@@ -1911,8 +1922,14 @@ function renderMap(form){
   // in full screen: find a room without leaving the plan
   { const fr = roomFill(el("input",{type:"text",class:"mapfroom",placeholder:"Room, e.g. MD043",autocapitalize:"characters",list:dl.id||"",value:room.value||""}));
     const go = () => { room.value = fr.value; goRoom(); const c = roomCode(fr.value); if (c && roomNameOf(c)) fr.value = room.value = roomLabel(c); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
-    fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
-  if (mv.whole) fbar.querySelector(".mapfplans").after(el("div",{class:"mapfwhere"}, el("small",{text:"Working in"}), el("b",{class:"wh",text:"—"})));
+    fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"})));
+    mv.chooseRoom = () => openSheet("Go to a room on "+planName(mv.p), (body, close) => {
+      const codes = Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort();
+      const q = el("input",{type:"search",placeholder:"Type a room number or name",autocomplete:"off",style:"width:100%"}), lst = el("div",{class:"rpal",style:"max-height:60dvh;overflow:auto"});
+      const fill = () => { const t = q.value.trim().toUpperCase(); lst.replaceChildren(...codes.filter(c => !t || roomLabel(c).toUpperCase().includes(t)).slice(0,200).map(c =>
+        el("button",{type:"button",class:"radd",style:"width:100%",onclick:()=>{ close(); fr.value = roomLabel(c); go(); if (mv.whole) { mv.picked = c; trackWhere(); status.textContent = "Working in "+roomLabel(c)+". Add item or Photos go into this room."; } }}, el("span",{class:"rname"}, el("span",{text:roomLabel(c)}), roomDone(c) ? el("small",{style:"display:block;opacity:.75",text:"✓ All items in"}) : ""), el("span",{class:"rplus",text:"›"})))); };
+      q.addEventListener("input", fill); body.append(q, lst); fill(); }); }
+  if (mv.whole) fbar.querySelector(".mapfplans").after(el("button",{type:"button",class:"mapfwhere",title:"Choose a room",onclick:()=>mv.chooseRoom && mv.chooseRoom()}, el("small",{text:"Working in ▾"}), el("b",{class:"wh",text:"—"})));
   if (mv.arrange) { status.textContent = mv.whole ? "Click or tap a room to work in it (or move it to the middle), then Add item. Tap an item, then Open details to add its details and photos." : mv.roomOnly ? roomLabel(mv.arrangeRoom)+": "+(mv.arrange.size ? mv.arrange.size+" item"+(mv.arrange.size>1?"s":"")+" here. " : "")+"Add item or Photos to add more. Drag items to where they are."
       : "These are the items you added to "+roomLabel(mv.arrangeRoom)+". Drag each one to where it is. Zoom in with two fingers if they are close.";
     const donePlacing = () => { if (mv.whole) return leaveRoomPlan(); if (mv.roomOnly) { const rc = mv.arrangeRoom; leaveRoomPlan(); if (records.some(r => r.draft && roomCode(r.roomNo)===rc)) finishRoom(rc); return; } document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
@@ -2503,7 +2520,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1807";
+const PACK_VERSION = "2026-12-08-1814";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
