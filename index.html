@@ -280,6 +280,7 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
 }
 .card{position:relative} .card .grip{position:absolute;right:6px;bottom:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:8px;color:var(--muted);font-size:16px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none}
 .card .grip:hover{background:var(--line)} .card.lifted{transform:scale(1.02);box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:3} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
+.mapwrap{position:relative} .maptip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;background:#c46a00;color:#fff;font:700 14px var(--body);padding:5px 12px;border-radius:14px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .pstrip .sph{position:relative;flex:none} .pstrip .sph img{width:84px;height:84px} .pstrip .sph button{position:absolute;top:2px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:13.5px;line-height:1;cursor:pointer}
 .pstrip .sph .mv{left:2px} .pstrip .sph .rm{right:2px}
 .pstrip .sadd{flex:none;width:84px;height:84px;border-radius:10px;border:2px dashed var(--line);background:transparent;color:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer} .pstrip .sadd span{font-size:23.5px;line-height:1} .card.droptarget{outline:3px dashed var(--accent);outline-offset:2px} body.dragphoto #list .card{transition:outline .1s}
@@ -2059,10 +2060,11 @@ function renderMap(form){
     el("label",{class:"mapfplans",title:"Which plan"}, el("small",{text:"Plan"}), el("select",{class:"mfsel","aria-label":"Which plan",onchange:e=>{ const v = e.target.value; if (v===mv.p) return; mv.p = v; mv.k = 0; if (mv.whole) { mv.picked = ""; mv.arrangeRoom = ""; } renderForm(); }},
       ...MAPS.plans.map(p => el("option",{value:p.id,selected:p.id===mv.p,text:p.short+" · "+p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")})))),
     el("button",{type:"button",class:"btn primary mapfdone",text:"Done",onclick:()=>full.click()}));
+  const hoverTip = el("div",{class:"maptip","aria-hidden":"true",hidden:true});
   const fmsg = el("div",{class:"mapfmsg",role:"status"}); let fmT = 0; const fmShow = () => { fmsg.textContent = status.textContent; fmsg.classList.remove("gone"); clearTimeout(fmT); fmT = setTimeout(() => fmsg.classList.add("gone"), 6000); };
   new MutationObserver(fmShow).observe(status, {childList:true, characterData:true, subtree:true}); fmShow();
   const prev = el("button",{type:"button",class:"mapprev",onclick:()=>{ document.body.classList.add("mapfull"); renderForm(); }}, el("span",{text:"Open the plan"}));
-  const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev);
+  const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev, hoverTip);
   if (mv.whole) wrap.classList.add("whole");
   for (const b of tools.querySelectorAll(".mtool")) { const t = b.textContent.trim(); if (t && !b.getAttribute("aria-label")) b.setAttribute("aria-label", t); if (!b.title) b.title = t; }   // names stay when only the icons show
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
@@ -2163,7 +2165,7 @@ function renderMap(form){
         const hb = mv.hover && mv.hover!==rm ? BOUNDS[mv.hover] : null;
         if (hb && hb.p===mv.p) { ctx.save(); ctx.beginPath(); hb.pts.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.closePath();
           ctx.fillStyle = "rgba(224,123,0,.10)"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#e07b00"; ctx.stroke(); ctx.restore(); }
-        if (mv.hover && mv.hover!==rm) tag(mv.hover, "#c46a00"); } }
+    } }
     drawGroups(all);
     if (hasMarks(cur) && cur.loc.p===mv.p) { marks({m:cur.loc.m.filter(m => m.t==="path")}, "#e0383e", 1, "", true, "");
       const c = locCentre(cur.loc); if (c && cur.loc.m.some(m => m.t==="pin")) symbol(arcEntry(cur), "#e0383e", 1, mv.tx+c[0]*W()*mv.k, mv.ty+c[1]*H()*mv.k, 19, true); }
@@ -2300,8 +2302,10 @@ function renderMap(form){
     draw(); });
   // whole plan, with a mouse: the room under the pointer is outlined; click to work in it
   cv.addEventListener("pointermove", e => { if (!mv.whole || pts.size || e.pointerType!=="mouse") return; const [x, y] = toWorld(vx(e), vy(e)), rc = roomAtPt(mv.p, x, y);
-    mv.hoverAt = [vx(e), vy(e)]; if (rc!==mv.hover) cv.style.cursor = rc ? "pointer" : ""; mv.hover = rc; if (rc) draw(); });
-  cv.addEventListener("pointerleave", () => { if (mv.hover) { mv.hover = ""; draw(); } });
+    // the name rides beside the pointer as a small label (no redraw of the whole plan on every mouse move); the outline is redrawn only when the room changes
+    if (rc) { hoverTip.textContent = roomLabel(rc); hoverTip.style.transform = "translate("+(cv.offsetLeft+e.offsetX+18)+"px,"+(cv.offsetTop+e.offsetY-34)+"px)"; hoverTip.hidden = false; } else hoverTip.hidden = true;
+    if (rc!==mv.hover) { cv.style.cursor = rc ? "pointer" : ""; mv.hover = rc; draw(); } });
+  cv.addEventListener("pointerleave", () => { hoverTip.hidden = true; if (mv.hover) { mv.hover = ""; draw(); } });
   cv.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [vx(e), vy(e)]);
     if (g.twist && pts.size>=2) { const [a,b] = [...pts.values()]; let deg = g.r0 + (Math.atan2(b[1]-a[1], b[0]-a[0]) - g.a0)*180/Math.PI; deg = ((deg%360)+360)%360;
       const snap = Math.round(deg/45)*45; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg);
@@ -2680,7 +2684,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1031";
+const PACK_VERSION = "2026-12-09-1036";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
