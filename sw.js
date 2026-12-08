@@ -21,7 +21,7 @@ self.addEventListener("fetch", e => {
   const rel = u.pathname.slice(scope.length);
   if (rel.startsWith("maps/")) return;
   if (u.searchParams.has("fresh")) return;   // the app checking for a newer copy of itself   // plan files are kept by the app itself
-  const big = /^(ocr|lib|fonts|rec)\//.test(rel), lists = rel === "data.bin";
+  const big = /^(ocr|lib|fonts|rec)\//.test(rel), lists = rel === "data.bin" || rel === "rec/labels.json";   // both kept per version (?v=...)
   e.respondWith((async () => {
     const c = await caches.open(V);
     if (lists) {   // exact version only (data.bin?v=...)

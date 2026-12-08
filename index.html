@@ -1463,12 +1463,13 @@ function openRoomList(){
 // in any one photo is kept, so the same item photographed twice is not counted twice. Bar codes and asset numbers are
 // read from every photo and each is listed once. Photos are not kept.
 let REC = null;
+const LABELS_V = "a569749b11";   // set when the app is built: a new recogniser list is fetched once, then kept on the phone
 async function getRec(onStep){
   if (REC) return REC;
   onStep && onStep("Getting photo recognition ready (first time only)…");
   if (typeof ort==="undefined") await loadScript("rec/ort.wasm.min.js");
   ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = new URL("rec/", location.href).href;
-  const [lab, sess] = await Promise.all([fetch("rec/labels.json").then(r => r.json()), ort.InferenceSession.create("rec/vision.onnx", {executionProviders:["wasm"]})]);
+  const [lab, sess] = await Promise.all([fetch("rec/labels.json?v="+LABELS_V).then(r => r.json()), ort.InferenceSession.create("rec/vision.onnx", {executionProviders:["wasm"]})]);
   const D = lab.dim, V = lab.codes.map((c,i) => { const v = new Float32Array(D); let n = 0; for (let j=0;j<D;j++) { v[j] = lab.q[i*D+j]*lab.scale; n += v[j]*v[j]; } n = Math.sqrt(n); for (let j=0;j<D;j++) v[j] /= n; return v; });
   const AV = []; if (lab.aq) for (let i=0;i<lab.aq.length/D;i++) { const v = new Float32Array(D); let n = 0; for (let j=0;j<D;j++) { v[j] = lab.aq[i*D+j]*lab.ascale; n += v[j]*v[j]; } n = Math.sqrt(n); for (let j=0;j<D;j++) v[j] /= n; AV.push(v); }
   for (const e of (lab.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1});
@@ -2563,7 +2564,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-2015";
+const PACK_VERSION = "2026-12-08-2018";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
