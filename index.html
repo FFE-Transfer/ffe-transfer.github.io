@@ -251,6 +251,17 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
   .stepname{font-size:13px;padding-top:0}
   .bar{padding:4px 0 6px} .bar .btn{min-height:42px !important;font-size:15px !important}
   .editpad{padding-bottom:70px}
+  /* like the computer layout: use the width, dialogs in the middle, buttons not across the whole screen */
+  .wrap{max-width:min(1000px,100%);padding:0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-left))}
+  .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:80px;align-items:start} .cards > :not(.card){grid-column:1/-1}
+  .card .thumb{width:54px;height:54px}
+  .bar .wrap{justify-content:flex-end} .bar .btn{flex:0 1 auto;min-width:170px} .bar .btn.primary{flex:0 1 auto;min-width:220px}
+  #view-list .bar .wrap{justify-content:center}
+  .scrim{align-items:center} .sheet{border-radius:18px;max-height:96dvh;max-width:min(820px,94vw)}
+  .opts.numgrid{grid-template-columns:repeat(11,1fr);gap:6px} .opts.numgrid .optb{min-height:44px;padding:0}
+  .qcard{min-height:0;padding:10px 14px} .qcard h3{font-size:17px}
+  .photos{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+  .stats{gap:6px} .stat{padding:6px 10px}
   .mapwrap:not(.full) .mapcv{height:calc(100dvh - 200px);min-height:150px}
   .panel .mapplans, .panel .mapwrap:not(.full) ~ .mapchk{display:none} .panel:has(.mapwrap) > .note:first-of-type{display:none}   /* plan choice is inside the full-screen plan */
   .mapwrap.full{display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
@@ -2529,7 +2540,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1820";
+const PACK_VERSION = "2026-12-08-1851";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
