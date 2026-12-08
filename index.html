@@ -1552,6 +1552,15 @@ const arcAdd = list => arcMerge(list.map(r => { if (r.loc && r.loc.off) return n
     const sp = roomSpot(r.roomNo); return sp ? arcEntry(Object.assign({}, r, {loc:{p:sp.p, m:[{t:"pin", x:sp.x, y:sp.y, auto:1}]}})) : null; }).filter(Boolean)).catch(() => 0);
 async function arcRemove(keys){ const ks = new Set(keys); await goneAdd("marks", keys); MV_ARC = (await arcGet()).filter(a => !ks.has(a.key)); await Store.setKV("marksArc", MV_ARC); }
 // take an asset off the plans (the asset itself stays in the list)
+// deleting on the plan deletes the asset: off the plan, out of the asset list, with its photos (also on other phones after sharing)
+async function deleteAssets(keys){
+  keys = [...new Set(keys)]; if (!keys.length) return 0;
+  await arcRemove(keys); await goneAdd("assets", keys); let n = 0;
+  for (const k of keys) { const r = records.find(x => x.key===k); if (!r) continue;
+    try { await Store.del(k); for (const p of r.photos||[]) Store.delPhoto(p); n++; } catch(e) {} }
+  records = records.filter(r => !keys.includes(r.key));
+  renderList(); return n;
+}
 async function offPlan(key){
   const r = records.find(x => x.key===key);
   if (r) { r.loc = {p:(r.loc && r.loc.p) || "", m:[], off:true}; r.updatedAt = new Date().toISOString(); await Store.put(r); await goneAdd("marks", [key], r.updatedAt); }
@@ -1623,9 +1632,10 @@ function renderMap(form){
       if (!mine && !same.length) return toast("Nothing to clear on this plan.");
       const v = await clearSheet(mine ? String(cur.icsName || cur.name || "this item").split(",")[0] : "", same.length + (mine ? 1 : 0), rm);
       if (!v) return;
-      if (v==="all") for (const r of same) await offPlan(r.key);
+      if (v==="all") await deleteAssets(same.map(r => r.key));
+      if (mine && !mv.roomOnly && v==="one") { await deleteCur(); return; }
       if (mine) cur.loc = {p:mv.p, m:[], off:true};
-      changed(v==="all" ? "All items in "+roomLabel(rm)+" taken off the plan." : "Taken off the plan."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
+      changed(v==="all" ? "All items in "+roomLabel(rm)+" deleted." : "Deleted."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     el("button",{type:"button",class:"mtool mtadd",onclick:()=>addItemSheet()}, ico('<path d="M12 5v14M5 12h14"/>'), el("span",{text:"Add item"})),
     el("button",{type:"button",class:"mtool mtphoto",onclick:()=>photosSheet()}, ico('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'), el("span",{text:"Photos"})),
     full);
@@ -1790,14 +1800,21 @@ function renderMap(form){
     if (mv.multi && mv.multi.size>1) {   // several selected: move them together by dragging any one
       const ts = [...mv.multi].map(entOf).filter(t => t && t.pin);
       const turnAll = el("button",{type:"button",class:"mtool",onclick:()=>{ for (const t of ts) { t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); } draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn all"}));
-      const remAll = el("button",{type:"button",class:"mtool",onclick:async()=>{ for (const t of ts) { if (t.kind==="cur") { cur.loc = {p:mv.p, m:[], off:true}; changed(); } else await offPlan(t.key); } mv.multi = null; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Remove all"}));
+      const remAll = el("button",{type:"button",class:"mtool",onclick:async()=>{
+        if (!await confirmSheet("Delete "+ts.length+" items?", "They come off the plan and out of your asset list, with their photos.", "Delete "+ts.length, true)) return;
+        await deleteAssets(ts.filter(t => t.kind==="rec").map(t => t.key)); await arcRemove(ts.filter(t => t.kind==="arc").map(t => t.key));
+        const withCur = ts.some(t => t.kind==="cur" && !mv.roomOnly); mv.multi = null; mv.sel = null; status.textContent = ts.length+" items deleted.";
+        if (withCur) { cur.loc = {p:mv.p, m:[], off:true}; changed("Deleted. The asset you have open was only taken off the plan: delete it from its own screen if you want it gone."); } mv.multi = null; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Delete all"}));
       selBar.replaceChildren(el("div",{class:"grow",style:"flex-basis:100%"}, el("b",{text:ts.length+" items selected"}), el("small",{text:"Drag any one of them to move them all. "+(matchMedia("(pointer:fine)").matches ? "Ctrl + click to add or take one away." : "Tap items to add or take one away.")})),
         turnAll, remAll, el("button",{type:"button",class:"mtool",onclick:()=>{ mv.multi = null; mv.pick = false; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✓"}), el("span",{text:"Done"})));
       selBar.hidden = false; return; }
     const t = mv.sel && entOf(mv.sel); if (!t || !t.pin) { mv.sel = null; selBar.hidden = true; return; }
     const x = t.kind==="cur" ? arcEntry(cur) : t.kind==="rec" ? arcEntry(t.r) : t.a, art = el("span",{class:"rart"}); art.innerHTML = artFor(x.icsName || x.name);
     const turn = el("button",{type:"button",class:"mtool",onclick:()=>{ t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn"}));
-    const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ if (t.kind==="cur") { cur.loc = {p:mv.p, m:[], off:true}; changed("Taken off the plan."); } else { await offPlan(t.key); } mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Remove"}));
+    const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ if (t.kind==="cur") { if (mv.roomOnly) return; await deleteCur(); return; }
+      const nm = String((t.kind==="rec" ? t.r : t.a).icsName || "This item").split(",")[0];
+      if (!await confirmSheet("Delete "+nm+"?", "It comes off the plan and out of your asset list, with its photos.", "Delete", true)) return;
+      if (t.kind==="rec") await deleteAssets([t.key]); else await arcRemove([t.key]); status.textContent = nm+" deleted."; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Delete"}));
     const open = t.kind==="rec" ? el("button",{type:"button",class:"mtool",onclick:()=>{ openFromList(t.r); }}, el("span",{text:"›"}), el("span",{text:"Open"})) : null;
     const pic = (t.kind==="rec" || (t.kind==="cur" && !mv.roomOnly)) ? el("button",{type:"button",class:"mtool",onclick:()=>itemPhoto(t)}, el("span",{text:"📷"}), el("span",{text:"Photo"+((t.kind==="rec" ? t.r : cur).photos && (t.kind==="rec" ? t.r : cur).photos.length ? " ("+(t.kind==="rec" ? t.r : cur).photos.length+")" : "")})) : null;
     const more = el("button",{type:"button",class:"mtool"+(mv.pick?" on":""),onclick:()=>{ mv.pick = !mv.pick; mv.multi = new Set([t.key]); status.textContent = mv.pick ? "Tap the other items to select them too. Then drag any one to move them all." : ""; showSel(); draw(); }}, el("span",{text:"⊕"}), el("span",{text:"Select more"}));
@@ -2157,7 +2174,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1225";
+const PACK_VERSION = "2026-12-08-1229";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3170,9 +3187,9 @@ function askLength(now){
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(0); } }); obs.observe($("sheets"),{childList:true}); }); }
 function clearSheet(one, n, room){   // Clear on the plan: just the item being edited, or every item in its room
   return new Promise(res => { let done = false; const pick = (v, c) => { done = true; c(); res(v); };
-    openSheet("Take off the plan", (body, c) => { body.append(el("p",{text:"The entries stay in your list. Only their spots on the plan are removed.",style:"margin:0 0 10px"}),
-      ...(one ? [el("button",{type:"button",class:"btn block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("one", c)}, el("b",{text:"Just this item"}), el("div",{class:"note",text:one}))] : []),
-      ...(n > (one ? 1 : 0) ? [el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text:"All "+n+" items in "+roomLabel(room)}), el("div",{class:"note",style:"color:inherit",text:"Clears the whole room on this plan."}))] : []),
+    openSheet("Delete from the plan", (body, c) => { body.append(el("p",{text:"Deleted items come off the plan and out of your asset list, with their photos.",style:"margin:0 0 10px"}),
+      ...(one ? [el("button",{type:"button",class:"btn block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("one", c)}, el("b",{text:"Delete just this item"}), el("div",{class:"note",text:one}))] : []),
+      ...(n > (one ? 1 : 0) ? [el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text: n===1 ? "Delete the 1 item in "+roomLabel(room) : "Delete all "+n+" items in "+roomLabel(room)}), el("div",{class:"note",style:"color:inherit",text:"Clears the whole room on this plan."}))] : []),
       el("button",{type:"button",class:"btn block",text:"Cancel",onclick:()=>pick(null, c)})); });
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(null); } }); obs.observe($("sheets"),{childList:true});
   });
