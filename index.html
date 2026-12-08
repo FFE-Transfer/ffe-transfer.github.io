@@ -278,6 +278,8 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
   .mapwrap.full .mselbar{max-height:60%} .sheet{max-height:96dvh}
   .sheet .rpal{max-height:42dvh !important}
 }
+.card{position:relative} .card .grip{position:absolute;right:6px;bottom:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:8px;color:var(--muted);font-size:16px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none}
+.card .grip:hover{background:var(--line)} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
 .pstrip .sph{position:relative;flex:none} .pstrip .sph img{width:84px;height:84px} .pstrip .sph button{position:absolute;top:2px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:13.5px;line-height:1;cursor:pointer}
 .pstrip .sph .mv{left:2px} .pstrip .sph .rm{right:2px}
 .pstrip .sadd{flex:none;width:84px;height:84px;border-radius:10px;border:2px dashed var(--line);background:transparent;color:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer} .pstrip .sadd span{font-size:23.5px;line-height:1} .card.droptarget{outline:3px dashed var(--accent);outline-offset:2px} body.dragphoto #list .card{transition:outline .1s}
@@ -1463,7 +1465,7 @@ function openRoomList(){
 // in any one photo is kept, so the same item photographed twice is not counted twice. Bar codes and asset numbers are
 // read from every photo and each is listed once. Photos are not kept.
 let REC = null;
-const LABELS_V = "a569749b11";   // set when the app is built: a new recogniser list is fetched once, then kept on the phone
+const LABELS_V = "ce77567294";   // set when the app is built: a new recogniser list is fetched once, then kept on the phone
 async function getRec(onStep){
   if (REC) return REC;
   onStep && onStep("Getting photo recognition ready (first time only)…");
@@ -1691,6 +1693,12 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     { const S2 = Math.min(W,H)*0.33;   // smaller squares low in the photo: things under desks and on shelves (pedestals, baskets…)
       for (let r=0;r<2;r++) for (let c=0;c<3;c++) { const cx = W*(0.17+0.33*c), cy = H*(0.55+0.25*r), x0 = Math.max(0,cx-S2/2), y0 = Math.max(0,cy-S2/2), w0 = Math.min(S2, W-x0), h0 = Math.min(S2, H-y0);
         const p = await embedRegion(rec, img, x0, y0, w0, h0); cells.push({r:10+r, c, p, box:[x0, y0, w0, h0]}); } }
+    { const S3 = Math.min(W,H)*0.3;   // squares at desk height: computers, phones, printers sit on desks and get lost behind the desk itself
+      for (let r=0;r<2;r++) for (let c=0;c<3;c++) { const cx = W*(0.17+0.33*c), cy = H*(0.33+0.22*r), x0 = Math.max(0,cx-S3/2), y0 = Math.max(0,cy-S3/2), w0 = Math.min(S3, W-x0), h0 = Math.min(S3, H-y0);
+        const p = await embedRegion(rec, img, x0, y0, w0, h0); cells.push({r:20+r, c, p, box:[x0, y0, w0, h0]}); } }
+    if (likely && likely.has("ITNE-049")) { const S4 = Math.min(W,H)*0.2;   // small squares along the desk top, for phones
+      for (let r=0;r<2;r++) for (let c=0;c<5;c++) { const cx = W*(0.1+0.2*c), cy = H*(0.38+0.16*r), x0 = Math.max(0,cx-S4/2), y0 = Math.max(0,cy-S4/2), w0 = Math.min(S4, W-x0), h0 = Math.min(S4, H-y0);
+        const p = await embedRegion(rec, img, x0, y0, w0, h0); cells.push({r:30+r, c, p, box:[x0, y0, w0, h0]}); } }
     // how sure the photo has to be: higher for things this kind of room does not usually have, and for clinical equipment
     // (monitors, pumps, scales, ECG… look like any box with a screen); a store room can have anything, but clinical items still need to be clear
     const isClin = c => /^MM/.test(c), usual = c => (likely && likely.size && likely.has(c)) || c==="FQSN-002" || (rec.codes.indexOf(c) >= rec.nCore && kindUsual(c));   // wire baskets turn up in any room
@@ -1704,9 +1712,16 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     const seen = new Map();   // kind -> grid cells where it is the clear best
     const found = new Map();   // this photo: kind -> how many
     const SMALL_OK = /^(FQSM-0(0[3-9]|10|40)|FQSN-00[2-7]|FQSN-01[78])$/;   // the small squares only look for small things
-    for (const cl of [{p:whole, r:-1, c:-1, box:[0,0,W,H]}, ...cells]) { const i = top(cl.p), code = rec.codes[i]; if (cl.r>=10 && !SMALL_OK.test(code)) continue;
+    for (const cl of [{p:whole, r:-1, c:-1, box:[0,0,W,H]}, ...cells]) { const i = top(cl.p), code = rec.codes[i]; if (cl.r>=20 || (cl.r>=10 && !SMALL_OK.test(code))) continue;
       if (code==="bg:person" && cl.p[i]>0.5) people++;
       if (code.startsWith("bg:") || cl.p[i] < bar(code, cl.r<0)) continue; (seen.get(code) || seen.set(code, []).get(code)).push(cl); }
+    // things on desks (computer, phone, printer, keyboard): the desk under them usually wins the square, so each square is asked again
+    // among just these and what they sit on; the one that clearly wins there is counted
+    { const DT = ["ITNE-007","ITNE-049","FQGE-057","ITNE-067"].filter(c => usual(c) && rec.codes.includes(c));
+      if (DT.length) { const sub = rec.codes.map((c, i) => (DT.includes(c) || c.startsWith("bg:") || /^(FQDW|NOICS-DW|FQBS-01[0-9]|FQSN-0(08|19)|FQSM-04[4-6])/.test(c)) && i < rec.nCore ? i : -1).filter(i => i>=0);
+        for (const cl of cells) { const e = cl.p && cl.p.emb; if (!e || cl.r>=10 && cl.r<20) continue; const sims = sub.map(i => { const t = rec.V[i]; let d = 0; for (let j=0;j<rec.D;j++) d += t[j]*e[j]; return 100*d; });
+          const m = Math.max(...sims), ex = sims.map(x => Math.exp(x-m)), z = ex.reduce((a,b)=>a+b,0); let bi = 0; for (let k=1;k<sims.length;k++) if (sims[k]>sims[bi]) bi = k;
+          const code = rec.codes[sub[bi]], pr = ex[bi]/z; if (DT.includes(code) && pr >= 0.5) (seen.get(code) || seen.set(code, []).get(code)).push(cl); } } }
     // wire mesh baskets: in a store, the ones that are part of a steel rack are not items of their own; ones standing apart are (each one counted).
     // Outside a store, baskets sitting on a bookcase or desk are each an item.
     { const RACK = /^(FQSM-01[5]|FQSM-04[1-8]|FQSN-0(69|7\d|8\d|9\d)|FQSN-1(0\d|1[0-2]))$/, BASK = /^FQSN-00[237]$/;
@@ -1754,7 +1769,8 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
   { // under-desk pedestals: usually one for each desk or workstation, and the same kind in several photos only counts once
     const desks = [...best].filter(([c]) => /^(FQDW-0(1\d|2\d|3\d|4\d)|NOICS-DW-)/.test(c) && /^(DESK|WORKSTATION)/.test(String((icsByCode(c)||{}).n||"")) ).reduce((a, [, n]) => a+n, 0);
     const peds = [...best].filter(([c]) => /^(FQSM-0(0[3-9]|10)|NOICS-SM-0[1-3])$/.test(c));
-    const have = peds.reduce((a, [, n]) => a+n, 0); if (peds.length && desks > have) { const [c] = peds[0]; best.set(c, best.get(c) + desks - have); } }
+    const have = peds.reduce((a, [, n]) => a+n, 0); if (peds.length && desks > have) { const [c] = peds[0]; best.set(c, best.get(c) + desks - have); }
+    for (const c of ["ITNE-007","ITNE-049","ITNE-067"]) if (best.has(c) && desks) best.set(c, desks); }   // computers, phones: one per desk once one is seen (change the number if not)   // computers, phones, keyboards: at most one per desk
   return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam, tops, seenAt}; }
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
 // dRofus number, sub-group and sub-group code for an item, from ICS 1.11 or the FFE lists (our own NOICS- items have no dRofus number)
@@ -2602,7 +2618,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0850";
+const PACK_VERSION = "2026-12-09-0905";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2814,7 +2830,8 @@ async function restoreDraft(){
 
 const MUST = ["roomNo"];   // the space is always needed; make, model, serial and asset ID never are
 const missing = r => { const d = defsOf(r); return [...new Set([...d.req, ...MUST.filter(k => d.F[k])])].filter(k => !["make","model","serial","id","modelName","barcode"].includes(k)).filter(k => !String(r[k]||"").trim()); };
-const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => Fr[k] && !String(r[k]??"").trim()); };
+const OPTIONAL_QUIET = new Set(["id","make","model","serial","modelName","barcode"]);   // never nag about these
+const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => !OPTIONAL_QUIET.has(k) && Fr[k] && !String(r[k]??"").trim()); };
 const short = (r, k) => defsOf(r).F[k].label.replace(/ \(.*\)$/,"").replace(/\?$/,"");
 const addText = (r, a) => "To add: "+a.slice(0,3).map(k => short(r,k)).join(", ")+(a.length>3 ? " +"+(a.length-3)+" more" : "");
 const needText = (r, m) => "Needs "+m.slice(0,2).map(k=>short(r,k).toLowerCase()).join(" and ")+(m.length>2?" and "+(m.length-2)+" more":"");
@@ -2894,6 +2911,11 @@ async function deletePicked(){
   picked.clear(); selecting = false; renderList();
   toast(left.length ? left.length+" could not be deleted. Try again." : (one ? "Deleted." : list.length+" assets deleted."));
 }
+const ordOf = r => (typeof r.ord==="number") ? r.ord : (Date.parse(r.createdAt)||0);
+async function moveAsset(key, tkey, after){ const a = records.findIndex(r => r.key===key); if (a<0 || key===tkey) return; const [r] = records.splice(a, 1);
+  let t = records.findIndex(x => x.key===tkey); if (t<0) { records.splice(a, 0, r); return; } t = after ? t+1 : t; records.splice(t, 0, r);
+  const prev = records[t-1], next = records[t+1]; r.ord = prev && next ? (ordOf(prev)+ordOf(next))/2 : prev ? ordOf(prev)+1000 : next ? ordOf(next)-1000 : ordOf(r);
+  try { const saved = await Store.put(r); records[records.indexOf(r)] = saved; } catch(e) {} renderList(); }
 function renderList(){
   for (const k of [...picked]) if (!records.some(r=>r.key===k)) picked.delete(k);
   if (selecting && !records.length) selecting = false;
@@ -2942,6 +2964,19 @@ function renderList(){
         loc ? el("div",{class:"sub",text:loc}) : null,
         el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, r.draft ? el("span",{class:"chip ai",text:"Draft from photos"}) : null, r.draft && /\d{3,4}\s*(W|D|H|L)\b/i.test(r.icsName||"") ? el("span",{class:"chip warn",text:"Check the size"}) : null, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
+    if (!selecting && !q.length) { const grip = el("span",{class:"grip",title:"Drag to move it up or down","aria-hidden":"true",text:"⋮⋮"}); card.append(grip);
+      grip.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); });
+      grip.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); try { grip.setPointerCapture(e.pointerId); } catch(x) {} card.classList.add("dragging"); let tgt = null, after = false, sc = 0;
+        const box = card.closest("#view-list") || document.scrollingElement;
+        const clear = () => list.querySelectorAll(".dropbefore,.dropafter").forEach(x => x.classList.remove("dropbefore","dropafter"));
+        const mv = ev => { const o = document.elementFromPoint(ev.clientX, ev.clientY), c = o && o.closest(".card");   // over the buttons or a heading: keep the last place
+          if (c===card) { clear(); tgt = null; } else if (c && c.dataset.key) { clear(); const b = c.getBoundingClientRect(); after = ev.clientY > b.top+b.height/2; c.classList.add(after ? "dropafter" : "dropbefore"); tgt = c; }
+          const vh = window.innerHeight; cancelAnimationFrame(sc); if (ev.clientY < 90 || ev.clientY > vh-90) { const d = ev.clientY < 90 ? -12 : 12; const step = () => { (document.scrollingElement).scrollBy(0, d); list.parentElement && list.parentElement.scrollBy && list.parentElement.scrollBy(0, d); sc = requestAnimationFrame(step); }; sc = requestAnimationFrame(step); } };
+        const up = () => { cancelAnimationFrame(sc); grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); card.classList.remove("dragging"); clear();
+          if (tgt) moveAsset(r.key, tgt.dataset.key, after); };
+        grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up); });
+      card.addEventListener("keydown", e => { if (!e.altKey || !/^Arrow(Up|Down)$/.test(e.key)) return; e.preventDefault(); const k = records.findIndex(x => x.key===r.key), o = records[e.key==="ArrowUp" ? k-1 : k+1];
+        if (o) moveAsset(r.key, o.key, e.key==="ArrowDown").then(() => { const c = list.querySelector('.card[data-key="'+r.key+'"]'); c && c.focus(); }); }); }
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
       card.prepend(el("span",{class:"tickbox","aria-hidden":"true",text:picked.has(r.key)?"✓":""})); }
     card.addEventListener("dragover", e => { if (cur && [...e.dataTransfer.types].includes("text/ffe-photo") && r.key!==cur.key) { e.preventDefault(); card.classList.add("droptarget"); } });
@@ -3267,6 +3302,15 @@ async function photoTime(file){
         const m = dt.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/); if (m) return new Date(+m[1], m[2]-1, +m[3], +m[4], +m[5]).toISOString(); break; }
       o += 2 + len; } } catch(e) {}
   return file.lastModified ? new Date(file.lastModified).toISOString() : new Date().toISOString(); }
+// after a photo is added: just keep it, or also read it (bar code, nameplate, what the item is). "Always" is remembered on this device.
+function askReadPhoto(n){ let pref = ""; try { pref = localStorage.getItem(NS+"readphoto")||""; } catch(e) {}
+  if (pref==="read") return Promise.resolve(true); if (pref==="add") return Promise.resolve(false);
+  return new Promise(res => { let done = false; const fin = v => { if (done) return; done = true; if (al.checked) { try { localStorage.setItem(NS+"readphoto", v ? "read" : "add"); } catch(e) {} } res(v); };
+    const al = el("input",{type:"checkbox",style:"width:22px;height:22px"});
+    openSheet(n>1 ? n+" photos added" : "Photo added", (body, close) => { body.append(
+      el("button",{type:"button",class:"btn primary block",onclick:()=>{ fin(true); close(); }}, el("b",{text:"Add and read "+(n>1?"them":"it")}), el("div",{class:"note",style:"color:inherit",text:"Reads the asset tag, nameplate and labels, and checks the item against the photo."})),
+      el("button",{type:"button",class:"btn block",style:"margin-top:8px",onclick:()=>{ fin(false); close(); }}, el("b",{text:"Just add the photo"+(n>1?"s":"")}), el("div",{class:"note",text:"Keeps "+(n>1?"them":"it")+" with this item. Nothing is read."})),
+      el("label",{style:"display:flex;gap:10px;align-items:center;margin-top:12px;cursor:pointer"}, al, el("span",{text:"Always do this on this device (change it in Setup)"}))); }, () => fin(false)); }); }
 async function addFiles(fileList){
   const files = [...fileList].filter(f=>f.type.startsWith("image/")||!f.type); if (!files.length) return;
   setAi({busy:true,msg:"Saving photo…"});
@@ -3278,6 +3322,7 @@ async function addFiles(fileList){
   renderPhotos();
   if (!added.length) return setAi(null);
   if (Store.broken && added.some(p=>p.local)) toast("Photos can't be kept on this device. Export before closing the page.");
+  if (!(await askReadPhoto(added.length))) { setAi(null); toast(added.length>1 ? added.length+" photos added." : "Photo added."); return; }
   if (!cur.barcode) { const code = await detectBarcode(await Promise.all(added.map(p=>Store.photoBlob(p))));   // every photo is checked for a bar code
     if (code) { cur.barcode = code; aiFilled.add("barcode"); const asId = findAssetId(code) || (ANY_ID && /^[A-Z0-9][A-Z0-9.\-\/]{3,19}$/i.test(code) && /\d{3}/.test(code) && !/^\d{12,14}$/.test(code) ? code.toUpperCase() : ""); if (asId && !cur.id) { cur.id = asId; aiFilled.add("id"); aiWhy.id = "from the bar code"; } toast("Bar code read: "+code); if (runLookups()) renderForm(); lkAsk(); } }
   if (reader==="online" && onlineOk()) {   // people often take several photos in a row: read them together, once
@@ -4204,6 +4249,11 @@ function sharedPlanCard(after){
     el("p",{class:"note",text:[sent ? "Last sent: "+sent.slice(0,16).replace("T"," ")+"." : "Not sent yet.", got ? "Last got: "+got.slice(0,16).replace("T"," ")+"." : ""].filter(Boolean).join(" ")}),
     status);
 }
+function photoReadCard(){ let v = ""; try { v = localStorage.getItem(NS+"readphoto")||""; } catch(e) {}
+  const set = x => { try { if (x) localStorage.setItem(NS+"readphoto", x); else localStorage.removeItem(NS+"readphoto"); } catch(e) {} draw(); };
+  const row = el("div",{class:"opts"}), draw = () => { let c = ""; try { c = localStorage.getItem(NS+"readphoto")||""; } catch(e) {}
+    row.replaceChildren(...[["","Ask each time"],["read","Always read"],["add","Just add"]].map(([k, t]) => el("button",{type:"button",class:"optb","aria-pressed":String(c===k),text:t,onclick:()=>set(k)}))); };
+  draw(); return el("div",{class:"card",style:"display:block;margin:10px 0;padding:12px"}, el("b",{text:"When you add a photo to an item"}), el("p",{class:"note",style:"margin:4px 0 8px",text:"Read it (asset tag, nameplate, labels), or just keep it."}), row); }
 function backupCard(){
   const status = el("div",{class:"note",role:"status"}), n = notBackedUp(), t = lastBackup();
   const b = el("button",{type:"button",class:"btn primary block",text:"Back up now"}); b.onclick = () => doBackup(b, status);
@@ -4225,7 +4275,7 @@ function openHelp(){
     const p = await getPack();
     body.append(
       ...(whoAmI() ? [el("p",{class:"note",text:"Unlocked as "+whoAmI()+". New assets are marked as captured by "+whoAmI()+"."})] : []),
-      installCard(), sharedPlanCard(), backupCard(), await bioCard(),
+      installCard(), sharedPlanCard(), backupCard(), photoReadCard(), await bioCard(),
       el("div",{class:"opt"}, el("h3",{text:"Where your work is kept"}),
         el("p",{text:"Assets and photos are stored on this device only, inside this app. "+("Photos are read on this device. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
       el("div",{class:"opt"}, el("h3",{text:"Getting the data into "+TEXT.target}),
@@ -4264,7 +4314,7 @@ for (const id of ["in-cam","in-gal"]) $(id).addEventListener("change", e => { co
 async function loadRecords(){
   const b = $("banner");
   try { let got; try { got = await Store.list(); } catch(e) { await new Promise(r=>setTimeout(r,800)); Store.idb = null; got = await Store.list(); }
-    records = got.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))); b.hidden = true;
+    records = got.sort((a,b)=>ordOf(a)-ordOf(b) || String(a.createdAt).localeCompare(String(b.createdAt))); b.hidden = true;
     for (const r of records) if (fillDrofus(r)) Store.put(r).catch(()=>{});   // items saved before the dRofus number was filled in for them
     // rooms saved before the plan names were known ("MD043") get the name the plan gives them ("MD043 OFFICE")
     if (PACK && PACK.lists && PACK.lists.roomnames) for (const r of records) { if (!r.roomNo) continue;
