@@ -1649,11 +1649,27 @@ async function addRoomPhotos(rc, files){ rc = roomCode(rc) || String(rc||"").tri
   for (const f of files) { const id = (f.name||"")+"|"+(f.size||0)+"|"+(f.lastModified||0); if (have.has(id)) continue;
     try { const ph = await Store.addPhoto(await shrink(f)); ph.at = await photoTime(f); ph.src = id; ph.room = rc; L.push(ph); have.add(id); } catch(e) {} }
   saveRoomPh(); }
-function roomPhotosSheet(rc){ openSheet("Room photos: "+roomLabel(rc), (body, close) => { const grid = el("div",{class:"strip",style:"flex-wrap:wrap"});
-  const draw = () => grid.replaceChildren(...(ROOM_PH[rc]||[]).map((p, i) => { const im = el("img",{alt:"Room photo "+(i+1),style:"width:120px;height:120px;object-fit:cover;border-radius:10px",onclick:()=>openZoom(p,i)}); Store.photoUrl(p).then(u => { if (u) im.src = u; });
-    return el("div",{class:"sph",style:"position:relative"}, im, el("button",{type:"button",class:"rm","aria-label":"Remove room photo "+(i+1),style:"position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff",text:"×",onclick:async()=>{
-      if (!(await confirmSheet("Remove this room photo?","It is taken out of the room's folder.","Remove",true))) return; const [x] = ROOM_PH[rc].splice(i,1); Store.delPhoto(x); saveRoomPh(); if (!ROOM_PH[rc].length) delete ROOM_PH[rc]; saveRoomPh(); draw(); renderList(); }})); }));
-  body.append(el("p",{class:"note",style:"margin:0 0 8px",text:"These go in the room's folder when you export, with the room and date written on them."}), grid); draw(); }); }
+const roomPhotoCount = rc => (ROOM_PH[rc]||[]).length + records.filter(r => roomCode(r.roomNo)===rc).reduce((a, r) => a+(r.photos||[]).length, 0);
+function roomPhotosSheet(rc){ openSheet("Photos in "+roomLabel(rc), (body, close) => {
+  const thumb = (p, i, label, onDel) => { const im = el("img",{alt:label,loading:"lazy",style:"width:112px;height:112px;object-fit:cover;border-radius:10px;cursor:zoom-in",onclick:()=>openZoom(p,i)}); Store.photoUrl(p).then(u => { if (u) im.src = u; });
+    return el("div",{class:"sph",style:"position:relative;flex:none"}, im, p.evidence ? el("span",{style:"position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:6px",text:"from room photo"}) : "",
+      onDel ? el("button",{type:"button","aria-label":"Remove "+label,style:"position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer",text:"×",onclick:onDel}) : ""); };
+  const box = el("div"), add = el("input",{type:"file",accept:"image/*",multiple:true,hidden:true,onchange:async()=>{ const fs = [...add.files]; add.value = ""; if (!fs.length) return; await addRoomPhotos(rc, fs); draw(); renderList(); }});
+  const draw = () => { const items = records.filter(r => roomCode(r.roomNo)===rc).sort((a,b) => String(a.name||"").localeCompare(String(b.name||"")));
+    const rp = ROOM_PH[rc]||[];
+    box.replaceChildren(
+      el("h3",{style:"margin:4px 0 6px",text:"Whole room ("+rp.length+")"}),
+      el("div",{class:"strip",style:"flex-wrap:wrap;gap:8px"}, ...rp.map((p, i) => thumb(p, i, "Room photo "+(i+1), async()=>{ if (!(await confirmSheet("Remove this room photo?","It is taken out of the room's folder.","Remove",true))) return;
+          const [x] = ROOM_PH[rc].splice(i,1); Store.delPhoto(x); if (!ROOM_PH[rc].length) delete ROOM_PH[rc]; saveRoomPh(); draw(); renderList(); })),
+        el("button",{type:"button",class:"sadd",style:"width:112px;height:112px;border-radius:10px;border:2px dashed var(--line);background:transparent;color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center",onclick:()=>add.click()}, el("span",{style:"font-size:28px",text:"+"}), el("small",{text:"Room photo"}))),
+      el("h3",{style:"margin:16px 0 6px",text:"Items ("+items.length+")"}),
+      ...(items.length ? items.map(r => el("div",{style:"margin:0 0 12px"},
+          el("div",{style:"display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:4px"}, el("b",{style:"font-size:14px",text:(r.name||"Unnamed asset")+(r.draft ? " (draft)" : "")}),
+            el("button",{type:"button",class:"btn",style:"min-height:36px;padding:0 12px;font-size:14px",text:"Open ›",onclick:()=>{ close(); ROOM_CTX = rc; document.body.classList.remove("mapfull"); MV = null; openFromList(r); }})),
+          (r.photos||[]).length ? el("div",{class:"strip",style:"flex-wrap:wrap;gap:8px"}, ...r.photos.map((p, i) => thumb(p, i, (r.name||"item")+" photo "+(i+1), null)))
+                                : el("div",{class:"note",text:"No photo yet."}))) : [el("div",{class:"note",text:"No items in this room yet."})]));
+  };
+  body.append(el("p",{class:"note",style:"margin:0 0 8px",text:"Whole-room photos go in the room's folder when you export. Each item's own photos go in its folder; to change those, open the item."}), box, add); draw(); }); }
 async function attachEvidence(keys, files, seenAt){
   const used = new Map();
   for (const k of keys) { const r = records.find(x => x.key===k); if (!r) continue; const code = r.icsCode || r.drawnCode, L = (seenAt && seenAt.get(code)) || [];
@@ -2151,6 +2167,7 @@ function renderMap(form){
       on ? el("p",{class:"note",style:"margin:0 0 10px",text:"Marked: all items are in ("+String(ROOMS_DONE[rc].at).slice(0,10)+")."}) : "",
       on ? el("button",{type:"button",class:"btn block",text:"Not all in after all",onclick:()=>{ setRoomDone(rc, false); close(); draw(); toast(roomLabel(rc)+": no longer marked."); }})
          : el("button",{type:"button",class:"btn primary block",text:"✓ All items in this room are in",onclick:()=>{ setRoomDone(rc, true); close(); draw(); toast(roomLabel(rc)+" marked: all items in."+(todo ? " Details can still be finished later." : "")); }}),
+      el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"📷 Photos in this room ("+roomPhotoCount(rc)+")",onclick:()=>{ close(); roomPhotosSheet(rc); }}),
       mv.whole ? el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Work in this room",onclick:()=>{ mv.picked = rc; trackWhere(); close(); draw(); }}) : ""); }); }
   const saveEnt = t => { if (t.kind==="cur") return changed();
     if (t.kind==="rec") { t.r.updatedAt = new Date().toISOString(); Store.put(t.r).catch(() => toast("Could not save that. Try again.")); }
@@ -2301,6 +2318,7 @@ function renderMap(form){
       if (t && (t.kind==="rec" || (t.kind==="cur" && !mv.roomOnly))) body.append(el("button",{type:"button",class:"btn primary block",style:"margin-bottom:10px",onclick:()=>{ close(); itemPhoto(t); }},
         el("b",{text:"Photo of "+String((t.kind==="rec" ? t.r : cur).icsName || "this item").split(",")[0]}), el("div",{class:"note",style:"color:inherit",text:"Kept with this item, like a photo taken on its own screen."})));
       else body.append(el("p",{class:"note",text:"To add a photo to one item, tap the item on the plan first, then Photo."}));
+      if (rm) body.append(el("button",{type:"button",class:"btn block",style:"margin-bottom:10px",text:"📷 See all photos in "+roomLabel(rm)+" ("+roomPhotoCount(rm)+")",onclick:()=>{ close(); roomPhotosSheet(rm); }}));
       const counts = new Map(), out = el("div"), msg = el("div",{class:"note",style:"font-size:16px;margin:6px 0"});
       const add = el("button",{type:"button",class:"btn primary block",hidden:true,style:"margin-top:10px"});
       const drawRes = () => { out.replaceChildren(); let n = 0;
@@ -2577,7 +2595,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0821";
+const PACK_VERSION = "2026-12-09-0826";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2899,7 +2917,7 @@ function renderList(){
           onclick:()=>{ if (FOLDED.has(rc)) FOLDED.delete(rc); else FOLDED.add(rc); try { localStorage.setItem(NS+"folded", JSON.stringify([...FOLDED])); } catch(e) {} renderList(); },
           onkeydown:e=>{ if (e.key==="Enter" || e.key===" ") { e.preventDefault(); e.currentTarget.click(); } }},
         el("span",{class:"chev",text:shut?"▸":"▾"}), el("b",{text: rc ? roomLabel(rc) : "No room yet"}, roomDone(rc) ? el("span",{class:"chip ok",style:"margin-left:8px;font-size:12px;vertical-align:middle",text:"✓ All items in"}) : "",
-          rc && (ROOM_PH[rc]||[]).length ? el("span",{class:"chip",role:"button",tabindex:"0",style:"margin-left:8px;font-size:12px;vertical-align:middle;cursor:pointer",text:"📷 "+ROOM_PH[rc].length+" room photo"+(ROOM_PH[rc].length>1?"s":""),onclick:e=>{ e.stopPropagation(); roomPhotosSheet(rc); }}) : ""), el("span",{text:n+" item"+(n>1?"s":"")+(nd ? " · "+nd+" draft"+(nd>1?"s":"")+" left" : "")}),
+          (() => { if (!rc) return ""; const np = roomPhotoCount(rc); return el("span",{class:"chip",role:"button",tabindex:"0",style:"margin-left:8px;font-size:12px;vertical-align:middle;cursor:pointer",text:"📷 "+(np ? np+" photo"+(np>1?"s":"") : "Photos"),onclick:e=>{ e.stopPropagation(); roomPhotosSheet(rc); },onkeydown:e=>{ if (e.key==="Enter") { e.stopPropagation(); roomPhotosSheet(rc); } }}); })()), el("span",{text:n+" item"+(n>1?"s":"")+(nd ? " · "+nd+" draft"+(nd>1?"s":"")+" left" : "")}),
         nd && !selecting ? el("button",{type:"button",class:"btn",text:"Finish room",onclick:stop(()=>finishRoom(rc))}) : "",
         rc && MAPS && roomSpot(rc) && !selecting ? el("button",{type:"button",class:"btn",text:"Open on plan",onclick:stop(()=>openRoomPlan(rc))}) : "")); }
     if (FOLDED.has(rc) && !q.length) return;   // folded room: heading only (a search shows everything)
