@@ -1251,6 +1251,9 @@ function regExtras(){ for (const t of ROOM_TYPES) for (const e of (t.extras||[])
 const roomNameOf = code => { const L = PACK.lists.roomnames || []; const o = L.find(x => x.c===code); return o ? o.nm : ""; };
 // a room as the plan labels it, e.g. "MD043 OFFICE", so the room's use is plain to see
 const roomLabel = v => { const c = roomCode(v) || String(v||"").trim().toUpperCase(); const n = c && roomNameOf(c); return n && n.toUpperCase()!==c ? n : (c || String(v||"")); };
+// a room box: once a whole room number is there (picked from the list or typed), show it with its name, e.g. MD039 Lounge
+function roomFill(inp, after){ inp.addEventListener("input", () => { const v = inp.value.trim().toUpperCase();
+  if (/^[A-Z]{2,3}\d{3}[A-Z]?$/.test(v) && roomNameOf(v) && roomLabel(v).toUpperCase()!==v) { inp.value = roomLabel(v); if (after) after(); } }); return inp; }
 const roomTypeFor = name => (ROOM_TYPES.find(t => t.re && new RegExp(t.re, "i").test(name||"")) || null);
 function openAddChoice(){
   if (!ROOM_TYPES.length) return openEdit(null);
@@ -1267,6 +1270,7 @@ function openRoomMode(){
     const inp = el("input",{type:"text",placeholder:"Room, e.g. MD043",autocapitalize:"characters",enterkeyhint:"go",list:"rp-codes",style:"font-size:20px;width:100%"});
     const note = el("div",{class:"note",style:"margin:8px 0"});
     const open = () => { const c = roomCode(inp.value); if (!c || !roomSpot(c)) { note.textContent = c ? "Room "+c+" is not on the plans. Check the number." : "Type the room number."; return; } close(); openRoomPlan(c); };
+    roomFill(inp, () => { note.textContent = ""; });
     inp.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); open(); } });
     inp.addEventListener("change", () => { const c = roomCode(inp.value); if (c && roomNameOf(c)) inp.value = roomLabel(c); note.textContent = c && roomSpot(c) ? "" : note.textContent; });
     body.append(el("label",{class:"lab",text:"Which room?"}), inp, dl, note,
@@ -1290,7 +1294,7 @@ function openRoomList(){
   let type = null, room = ""; regExtras();
   openSheet("A whole room", (body, close) => {
     const codes = el("datalist",{id:"rm-codes"}, ...Object.keys((MAPS && MAPS.rooms) || {}).filter(c => !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
-    const inp = el("input",{type:"text",placeholder:"Room number, e.g. GEM011",autocapitalize:"characters",autocomplete:"off",list:"rm-codes",enterkeyhint:"done",style:"font-size:20px;min-height:54px"});
+    const inp = roomFill(el("input",{type:"text",placeholder:"Room number, e.g. GEM011",autocapitalize:"characters",autocomplete:"off",list:"rm-codes",enterkeyhint:"done",style:"font-size:20px;min-height:54px"}));
     const info = el("div",{class:"note",style:"font-size:16px;min-height:1.4em"});
     const types = el("div",{class:"opts rtypes",role:"group","aria-label":"Kind of room"});
     const pal = el("div",{class:"rpal"});
@@ -1649,7 +1653,7 @@ function renderMap(form){
   const wrap = el("div",{class:"mapwrap"}, fbar, tools, cv, fmsg, prev);
   if (document.body.classList.contains("mapfull")) { wrap.classList.add("full"); full.lastChild.textContent = "Close"; }   // stay full screen when the step is redrawn
   const dl = el("datalist",{id:"roomcodes"}, ...Object.keys(MAPS.rooms).filter(c => MAPS.rooms[c][0]===mv.p && !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
-  const room = el("input",{type:"text",placeholder:"Room, e.g. RH025",value:cur.roomNo ? roomLabel(cur.roomNo) : "",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"});
+  const room = roomFill(el("input",{type:"text",placeholder:"Room, e.g. RH025",value:cur.roomNo ? roomLabel(cur.roomNo) : "",autocapitalize:"characters",enterkeyhint:"go",list:"roomcodes",style:"flex:1;min-width:0"}));
   const goRoom = () => { const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans. Check the number, or zoom in and find it."); mv.shown = s;
     if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y, roomK()); flash = [s.x, s.y, Date.now()]; showPinHere(); draw(); };
   const pinHere = el("button",{type:"button",class:"btn primary block",hidden:true,style:"margin-top:8px"});
@@ -1658,7 +1662,7 @@ function renderMap(form){
   room.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); goRoom(); } });
   if (mv.sel) setTimeout(() => { try { showSel(); } catch(x) {} }, 0);
   // in full screen: find a room without leaving the plan
-  { const fr = el("input",{type:"text",class:"mapfroom",placeholder:"Room, e.g. MD043",autocapitalize:"characters",list:dl.id||"",value:room.value||""});
+  { const fr = roomFill(el("input",{type:"text",class:"mapfroom",placeholder:"Room, e.g. MD043",autocapitalize:"characters",list:dl.id||"",value:room.value||""}));
     const go = () => { room.value = fr.value; goRoom(); const c = roomCode(fr.value); if (c && roomNameOf(c)) fr.value = room.value = roomLabel(c); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
     fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
   if (mv.arrange) { status.textContent = mv.roomOnly ? roomLabel(mv.arrangeRoom)+": "+(mv.arrange.size ? mv.arrange.size+" item"+(mv.arrange.size>1?"s":"")+" here. " : "")+"Add item or Photos to add more. Drag items to where they are."
@@ -2174,7 +2178,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1229";
+const PACK_VERSION = "2026-12-08-1235";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
