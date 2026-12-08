@@ -1682,7 +1682,7 @@ function renderMap(form){
   // around the spot (each joined to the exact spot by a thin line). Every symbol keeps its size.
   let hits = [];
   function symbol(e, col, alpha, x, y, R, label){
-    const pin = e.loc.m.find(m => m.t==="pin"), ang = ((pin && pin.r) || 0)*Math.PI/180, sel = mv.sel===e.key;
+    const pin = e.loc.m.find(m => m.t==="pin"), ang = ((pin && pin.r) || 0)*Math.PI/180, sel = mv.sel===e.key || !!(mv.multi && mv.multi.has(e.key));
     const [fw, fd] = footprint(e), sc = (pin && pin.s) || 1, pw = fw*sc*ppm(mv.p)*mv.k, pd = fd*sc*ppm(mv.p)*mv.k, real = false, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
     ctx.save(); ctx.globalAlpha = alpha;
     let hx = 0, hy = 0;
@@ -1752,12 +1752,21 @@ function renderMap(form){
     if (t.kind==="rec") { t.r.updatedAt = new Date().toISOString(); Store.put(t.r).catch(() => toast("Could not save that. Try again.")); }
     else { t.a.at = new Date().toISOString(); Store.setKV("marksArc", MV_ARC).catch(() => {}); } };
   const selBar = el("div",{class:"mselbar",hidden:true}); wrap.append(selBar);
-  function showSel(){ const t = mv.sel && entOf(mv.sel); if (!t || !t.pin) { mv.sel = null; selBar.hidden = true; return; }
+  function showSel(){
+    if (mv.multi && mv.multi.size>1) {   // several selected: move them together by dragging any one
+      const ts = [...mv.multi].map(entOf).filter(t => t && t.pin);
+      const turnAll = el("button",{type:"button",class:"mtool",onclick:()=>{ for (const t of ts) { t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); } draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn all"}));
+      const remAll = el("button",{type:"button",class:"mtool",onclick:async()=>{ for (const t of ts) { if (t.kind==="cur") { cur.loc = {p:mv.p, m:[], off:true}; changed(); } else await offPlan(t.key); } mv.multi = null; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Remove all"}));
+      selBar.replaceChildren(el("div",{class:"grow",style:"flex-basis:100%"}, el("b",{text:ts.length+" items selected"}), el("small",{text:"Drag any one of them to move them all. "+(matchMedia("(pointer:fine)").matches ? "Ctrl + click to add or take one away." : "Tap items to add or take one away.")})),
+        turnAll, remAll, el("button",{type:"button",class:"mtool",onclick:()=>{ mv.multi = null; mv.pick = false; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✓"}), el("span",{text:"Done"})));
+      selBar.hidden = false; return; }
+    const t = mv.sel && entOf(mv.sel); if (!t || !t.pin) { mv.sel = null; selBar.hidden = true; return; }
     const x = t.kind==="cur" ? arcEntry(cur) : t.kind==="rec" ? arcEntry(t.r) : t.a, art = el("span",{class:"rart"}); art.innerHTML = artFor(x.icsName || x.name);
     const turn = el("button",{type:"button",class:"mtool",onclick:()=>{ t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn"}));
     const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ if (t.kind==="cur") { cur.loc = {p:mv.p, m:[], off:true}; changed("Taken off the plan."); } else { await offPlan(t.key); } mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Remove"}));
     const open = t.kind==="rec" ? el("button",{type:"button",class:"mtool",onclick:()=>{ openFromList(t.r); }}, el("span",{text:"›"}), el("span",{text:"Open"})) : null;
-    selBar.replaceChildren(...[art, el("div",{class:"grow"}, el("b",{text:String(x.icsName || x.name || "Asset").split(",")[0]}), el("small",{text:[x.id, x.room ? roomLabel(x.room) : "", t.kind==="arc" ? "earlier batch" : ""].filter(Boolean).join(" · ")})), turn, rem, open,
+    const more = el("button",{type:"button",class:"mtool"+(mv.pick?" on":""),onclick:()=>{ mv.pick = !mv.pick; mv.multi = new Set([t.key]); status.textContent = mv.pick ? "Tap the other items to select them too. Then drag any one to move them all." : ""; showSel(); draw(); }}, el("span",{text:"⊕"}), el("span",{text:"Select more"}));
+    selBar.replaceChildren(...[art, el("div",{class:"grow"}, el("b",{text:String(x.icsName || x.name || "Asset").split(",")[0]}), el("small",{text:[x.id, x.room ? roomLabel(x.room) : "", t.kind==="arc" ? "earlier batch" : ""].filter(Boolean).join(" · ")})), turn, rem, more, open,
       el("button",{type:"button",class:"mtool",onclick:()=>{ mv.sel = null; showSel(); draw(); },"aria-label":"Done"}, el("span",{text:"✓"}), el("span",{text:"Done"}))].filter(Boolean));
     selBar.hidden = false; }
   // gestures: one finger moves the plan, drags a symbol or its turn handle, or draws; two fingers pinch to zoom
@@ -1767,6 +1776,10 @@ function renderMap(form){
       const h = mv.tool!=="draw" ? tapHit(e.offsetX, e.offsetY) : null;
       if (h && h.rot) { const t = entOf(h.rot.key); if (t && t.pin) { g.rot = t; g.cx = h.x; g.cy = h.y; } }
       if (!g.rot && h && h.e) { const t = entOf(h.e.key); if (t && t.pin) { g.drag = t.pin; g.ent = t; g.hit = h; } }
+      const groupOf = keys => keys.map(entOf).filter(t => t && t.pin).map(t => ({t, x0:t.pin.x, y0:t.pin.y}));
+      if (!g.rot && g.drag && mv.multi && mv.multi.size>1 && mv.multi.has(g.ent.key) && !(e.ctrlKey||e.metaKey||e.shiftKey)) g.group = groupOf([...mv.multi]);
+      if (!g.rot && !g.drag && h && h.fan) { g.group = groupOf(h.fan); g.stack = h; }   // press on a stack and drag: the whole stack moves
+      if (g.group) g.w0 = toWorld(e.offsetX, e.offsetY);
       if (!g.rot && !g.drag && mv.tool==="draw") stroke = [toWorld(e.offsetX, e.offsetY)]; }
     else if (pts.size===2) { stroke = null; const [a,b] = [...pts.values()], mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
       const t = mv.sel && entOf(mv.sel), sx = t && t.pin ? mv.tx+t.pin.x*W()*mv.k : 0, sy = t && t.pin ? mv.ty+t.pin.y*H()*mv.k : 0;
@@ -1784,6 +1797,11 @@ function renderMap(form){
     const dx = e.offsetX-g.x, dy = e.offsetY-g.y; g.moved = Math.max(g.moved, Math.hypot(dx,dy));
     if (g.rot) { const sx = mv.tx+g.rot.pin.x*W()*mv.k, sy = mv.ty+g.rot.pin.y*H()*mv.k; let deg = Math.atan2(e.offsetX-sx, -(e.offsetY-sy))*180/Math.PI; deg = (deg+360)%360;
       const snap = Math.round(deg/45)*45; g.rot.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); status.textContent = "Turned to "+g.rot.pin.r+"°"; return draw(); }
+    if (g.group && g.moved>4) { const [wx, wy] = toWorld(e.offsetX, e.offsetY), ddx = wx-g.w0[0], ddy = wy-g.w0[1]; let kept = false;
+      for (const q of g.group) { let x = q.x0+ddx, y = q.y0+ddy; const b = BOUNDS[roomOfKey(q.t.key)];
+        if (b && b.p===mv.p) { const c = clampIn(b, x, y); if (c) { [x,y] = c; kept = true; } }
+        q.t.pin.x = +Math.min(1,Math.max(0,x)).toFixed(5); q.t.pin.y = +Math.min(1,Math.max(0,y)).toFixed(5); }
+      status.textContent = "Moving "+g.group.length+" items together"+(kept ? ", kept inside their room." : "."); return draw(); }
     if (g.drag && g.moved>4) { let [x,y] = toWorld(e.offsetX, e.offsetY); const rm = roomOfKey(g.ent.key), b = BOUNDS[rm];
       if (b && b.p===mv.p) { const q = clampIn(b, x, y); if (q) { [x,y] = q; status.textContent = "Kept inside "+rm+". Change the room number to move it to another room."; } }
       g.drag.x = +Math.min(1,Math.max(0,x)).toFixed(5); g.drag.y = +Math.min(1,Math.max(0,y)).toFixed(5); mv.sel = g.ent.key; return draw(); }
@@ -1795,6 +1813,15 @@ function renderMap(form){
     const G = g; g = null; if (!G || G.pinch || G.twist) { stroke = null; if (G && G.twist) { saveEnt(G.ent); showSel(); } return draw(); }
     const tap = G.moved<10 && Date.now()-G.t<600;
     if (G.rot) { saveEnt(G.rot); showSel(); return draw(); }
+    if (G.group && G.moved>4) { for (const q of G.group) { delete q.t.pin.auto; saveEnt(q.t); } try { navigator.vibrate && navigator.vibrate(15); } catch(x) {}
+      status.textContent = G.group.length+" items moved together."; mv.fan = null; return draw(); }
+    // Ctrl + click (computer) or "Select more" (phone): add an item to the selection, or take it away
+    if (G.drag && G.moved<=4 && (mv.pick || e.ctrlKey || e.metaKey || e.shiftKey)) {
+      if (!mv.multi) mv.multi = new Set(mv.sel ? [mv.sel] : []);
+      if (mv.multi.has(G.ent.key)) mv.multi.delete(G.ent.key); else mv.multi.add(G.ent.key);
+      mv.sel = mv.multi.size ? [...mv.multi][mv.multi.size-1] : null; if (mv.multi.size<2 && !mv.pick) mv.multi = null;
+      status.textContent = (mv.multi ? mv.multi.size : 1)+" selected. Drag any one of them to move them all."; showSel(); return draw(); }
+    if (G.drag && G.moved<=4 && mv.multi && !G.group) { mv.multi = null; mv.pick = false; }
     if (G.drag) { if (G.moved>4) { delete G.drag.auto; if (G.ent.kind==="cur") changed("Moved. Drag it again, or turn it with the green handle."); else saveEnt(G.ent);
         try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} }
       else if (G.hit && G.hit.fan) { mv.fan = new Set(G.hit.fan); status.textContent = G.hit.fan.length+" assets at this spot. Tap one to select it, or tap the middle to close."; }
@@ -2049,7 +2076,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1154";
+const PACK_VERSION = "2026-12-08-1205";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
