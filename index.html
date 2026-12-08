@@ -1847,6 +1847,7 @@ function renderMap(form){
   const goRoom = () => { if (!cur || MV!==mv) return; const s = roomSpot(room.value); if (!s) return toast("Room "+room.value+" was not found on the plans. Check the number, or zoom in and find it."); mv.shown = s;
     if (mv.roomOnly && !mv.whole && s.c && s.c!==mv.arrangeRoom) { const was = mv.arrangeRoom; mv.arrangeRoom = s.c; cur.roomNo = s.c; cur.roomName = roomLabel(s.c); ROOM_CTX = s.c;
       mv.arrange = new Set(records.filter(r => roomCode(r.roomNo)===s.c).map(r => r.key)); toast(roomLabel(was)+" is saved. Now in "+roomLabel(s.c)+"."); mv.autoGo = true; if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; } renderForm(); return; }
+    if (mv.whole && s.c) mv.picked = s.c;
     if (s.p!==mv.p) { mv.p = s.p; mv.k = 0; mv.focus = [s.x,s.y]; return renderForm(); } focusOn(s.x, s.y, roomK()); flash = [s.x, s.y, Date.now()]; showPinHere(); draw(); };
   const pinHere = el("button",{type:"button",class:"btn primary block",hidden:true,style:"margin-top:8px"});
   const showPinHere = () => { const s = mv.shown; if (!s || s.p!==mv.p) { pinHere.hidden = true; return; } pinHere.hidden = false; pinHere.textContent = "Put this asset in room "+roomLabel(s.c);
@@ -1858,7 +1859,7 @@ function renderMap(form){
     const go = () => { room.value = fr.value; goRoom(); const c = roomCode(fr.value); if (c && roomNameOf(c)) fr.value = room.value = roomLabel(c); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
     fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
   if (mv.whole) fbar.querySelector(".mapfplans").after(el("div",{class:"mapfwhere"}, el("small",{text:"Working in"}), el("b",{class:"wh",text:"—"})));
-  if (mv.arrange) { status.textContent = mv.whole ? "Move the plan so a room is in the middle, then Add item. Tap an item, then Open to add its details and photos." : mv.roomOnly ? roomLabel(mv.arrangeRoom)+": "+(mv.arrange.size ? mv.arrange.size+" item"+(mv.arrange.size>1?"s":"")+" here. " : "")+"Add item or Photos to add more. Drag items to where they are."
+  if (mv.arrange) { status.textContent = mv.whole ? "Click or tap a room to work in it (or move it to the middle), then Add item. Tap an item, then Open details to add its details and photos." : mv.roomOnly ? roomLabel(mv.arrangeRoom)+": "+(mv.arrange.size ? mv.arrange.size+" item"+(mv.arrange.size>1?"s":"")+" here. " : "")+"Add item or Photos to add more. Drag items to where they are."
       : "These are the items you added to "+roomLabel(mv.arrangeRoom)+". Drag each one to where it is. Zoom in with two fingers if they are close.";
     const donePlacing = () => { if (mv.whole) return leaveRoomPlan(); if (mv.roomOnly) { const rc = mv.arrangeRoom; leaveRoomPlan(); if (records.some(r => r.draft && roomCode(r.roomNo)===rc)) finishRoom(rc); return; } document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
     const fd = fbar.querySelector(".mapfdone"); if (fd) { fd.textContent = mv.roomOnly ? "Done" : "Done placing"; fd.onclick = donePlacing; }
@@ -1893,8 +1894,9 @@ function renderMap(form){
     return arc.concat(live); };
   const draw = () => { if (raf) return; raf = requestAnimationFrame(paint); };
   let whereKey = "";
-  const trackWhere = () => { if (!mv.whole || !cw) return; const k = [mv.p, mv.k, Math.round(mv.tx), Math.round(mv.ty)].join(); if (k===whereKey) return; whereKey = k;
-    const [x, y] = toWorld(cw/2, ch/2), rc = roomAtPt(mv.p, x, y); if (rc===mv.arrangeRoom) return;
+  const trackWhere = () => { if (!mv.whole || !cw) return; const k = [mv.p, mv.k, Math.round(mv.tx), Math.round(mv.ty), mv.picked].join(); if (k===whereKey) return; whereKey = k;
+    if (mv.picked && roomSpot(mv.picked) && roomSpot(mv.picked).p!==mv.p) mv.picked = "";
+    const [x, y] = toWorld(cw/2, ch/2), rc = mv.picked || roomAtPt(mv.p, x, y); if (rc===mv.arrangeRoom) return;
     mv.arrangeRoom = rc; cur.roomNo = rc; cur.roomName = rc ? roomLabel(rc) : ""; room.value = rc ? roomLabel(rc) : ""; if (rc) ROOM_CTX = rc;
     const w = wrap.querySelector(".mapfwhere .wh"); if (w) w.textContent = rc ? roomLabel(rc) : "No room in the middle"; const fi = wrap.querySelector(".mapfroom"); if (fi && document.activeElement!==fi) fi.value = rc ? roomLabel(rc) : ""; };
   function paint(){ raf = 0; if (!cw || !cur) return; trackWhere();
@@ -1914,7 +1916,14 @@ function renderMap(form){
     for (const o of all) if (o.e.loc.m.some(m => m.t==="path")) marks({m:o.e.loc.m.filter(m => m.t==="path")}, o.c, o.old ? 0.55 : 0.85, "", false, "");   // drawings kept from before
     { const rm = mv.sel ? roomOfKey(mv.sel) : (cur && cur.roomNo), b = BOUNDS[rm];   // outline of the room being worked on
       if (b && b.p===mv.p) { ctx.save(); ctx.beginPath(); b.pts.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.closePath();
-        ctx.fillStyle = "rgba(43,111,214,.07)"; ctx.fill(); ctx.setLineDash([8,5]); ctx.lineWidth = 2.5; ctx.strokeStyle = "#2b6fd6"; ctx.stroke(); ctx.restore(); } }
+        ctx.fillStyle = "rgba(43,111,214,.07)"; ctx.fill(); ctx.setLineDash([8,5]); ctx.lineWidth = 2.5; ctx.strokeStyle = "#2b6fd6"; ctx.stroke(); ctx.restore(); }
+      if (mv.whole) { const tag = (c, col) => { const sp = roomSpot(c); if (!sp || sp.p!==mv.p) return; const t = roomLabel(c), sx = mv.tx+sp.x*W()*mv.k, sy = mv.ty+sp.y*H()*mv.k;
+          ctx.save(); ctx.font = "700 16px system-ui, Arial, sans-serif"; const w = ctx.measureText(t).width+18; ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(sx-w/2, sy-15, w, 30, 15) : ctx.rect(sx-w/2, sy-15, w, 30); ctx.fill();
+          ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, sx, sy+1); ctx.restore(); };
+        const hb = mv.hover && mv.hover!==rm ? BOUNDS[mv.hover] : null;
+        if (hb && hb.p===mv.p) { ctx.save(); ctx.beginPath(); hb.pts.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.closePath();
+          ctx.fillStyle = "rgba(224,123,0,.10)"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#e07b00"; ctx.stroke(); ctx.restore(); }
+        if (rm && !mv.sel) tag(rm, "#2b6fd6"); if (mv.hover && mv.hover!==rm) tag(mv.hover, "#c46a00"); } }
     drawGroups(all);
     if (hasMarks(cur) && cur.loc.p===mv.p) { marks({m:cur.loc.m.filter(m => m.t==="path")}, "#e0383e", 1, "", true, "");
       const c = locCentre(cur.loc); if (c && cur.loc.m.some(m => m.t==="pin")) symbol(arcEntry(cur), "#e0383e", 1, mv.tx+c[0]*W()*mv.k, mv.ty+c[1]*H()*mv.k, 19, true); }
@@ -2043,6 +2052,10 @@ function renderMap(form){
         g = {twist:true, ent:t, a0:Math.atan2(b[1]-a[1], b[0]-a[0]), r0:t.pin.r||0, d0:Math.hypot(b[0]-a[0], b[1]-a[1])||1, s0:t.pin.s||1, moved:99};
       else g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx, my, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
     draw(); });
+  // whole plan, with a mouse: the room under the pointer is outlined; click to work in it
+  cv.addEventListener("pointermove", e => { if (!mv.whole || pts.size || e.pointerType!=="mouse") return; const [x, y] = toWorld(e.offsetX, e.offsetY), rc = roomAtPt(mv.p, x, y);
+    if (rc!==mv.hover) { mv.hover = rc; cv.style.cursor = rc ? "pointer" : ""; draw(); } });
+  cv.addEventListener("pointerleave", () => { if (mv.hover) { mv.hover = ""; draw(); } });
   cv.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (g.twist && pts.size>=2) { const [a,b] = [...pts.values()]; let deg = g.r0 + (Math.atan2(b[1]-a[1], b[0]-a[0]) - g.a0)*180/Math.PI; deg = ((deg%360)+360)%360;
       const snap = Math.round(deg/45)*45; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg);
@@ -2088,6 +2101,8 @@ function renderMap(form){
     const h = tap ? tapHit(e.offsetX, e.offsetY) : null;
     if (h && h.fan) { mv.fan = new Set(h.fan); status.textContent = h.fan.length+" assets at this spot. Tap one to select it, or tap the middle to close."; return draw(); }
     if (h && h.close) { mv.fan = null; return draw(); }
+    if (tap && mv.whole && mv.tool==="move" && Date.now()-lastTap>=320) { const [x, y] = toWorld(e.offsetX, e.offsetY), rc = roomAtPt(mv.p, x, y);
+      if (rc) { mv.picked = rc; mv.hover = e.pointerType==="mouse" ? rc : ""; if (mv.sel) { mv.sel = null; showSel(); } trackWhere(); status.textContent = "Working in "+roomLabel(rc)+". Add item or Photos go into this room."; } }
     if (tap && mv.sel) { mv.sel = null; showSel(); draw(); if (mv.tool!=="pin") return; }
     if (mv.tool==="scale" && tap) { const [x,y] = toWorld(e.offsetX, e.offsetY); if (x<0||y<0||x>1||y>1) return;
       mv.sc = (mv.sc && mv.sc.length===1) ? [mv.sc[0], [x,y]] : [[x,y]]; draw();
@@ -2178,7 +2193,7 @@ function renderMap(form){
     monitor:["monitor","display screen"], computer:["computer","pc"], trolley:["trolley","cart"], cart:["cart","trolley"], bin:["bin"], couch:["couch","lounge","sofa"], sofa:["sofa","lounge"],
     shelf:["shelf","shelving"], shelves:["shelving","shelf"], drawers:["drawer"], bed:["bed","cot"], stool:["stool"], microwave:["microwave"], printer:["printer"]};
   function addItemSheet(){
-    if (mv.whole) { trackWhere(); if (!mv.arrangeRoom) return toast("Move the plan so the room is in the middle of the screen, then Add item."); }
+    if (mv.whole) { trackWhere(); if (!mv.arrangeRoom) return toast("Click or tap the room first, then Add item."); }
     const rm = mv.whole ? mv.arrangeRoom : roomCode(room.value) || roomCode(cur.roomNo) || "";
     const type = rm ? roomTypeFor(roomNameOf(rm)) : null;
     let seen = []; try { seen = JSON.parse(localStorage.getItem(NS+"seen:"+rm)||"[]"); } catch(e) {}
@@ -2415,7 +2430,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1547";
+const PACK_VERSION = "2026-12-08-1553";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
