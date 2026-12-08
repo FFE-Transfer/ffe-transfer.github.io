@@ -1261,6 +1261,31 @@ function openAddChoice(){
   });
 }
 function openRoomMode(){
+  if (!MAPS) return openRoomList();
+  openSheet("A whole room", (body, close) => {
+    const dl = el("datalist",{id:"rp-codes"}, ...Object.keys(MAPS.rooms).filter(c => !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
+    const inp = el("input",{type:"text",placeholder:"Room, e.g. MD043",autocapitalize:"characters",enterkeyhint:"go",list:"rp-codes",style:"font-size:20px;width:100%"});
+    const note = el("div",{class:"note",style:"margin:8px 0"});
+    const open = () => { const c = roomCode(inp.value); if (!c || !roomSpot(c)) { note.textContent = c ? "Room "+c+" is not on the plans. Check the number." : "Type the room number."; return; } close(); openRoomPlan(c); };
+    inp.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); open(); } });
+    inp.addEventListener("change", () => { const c = roomCode(inp.value); if (c && roomNameOf(c)) inp.value = roomLabel(c); note.textContent = c && roomSpot(c) ? "" : note.textContent; });
+    body.append(el("label",{class:"lab",text:"Which room?"}), inp, dl, note,
+      el("button",{type:"button",class:"btn primary block",text:"Open the room on the plan",onclick:open}),
+      el("p",{class:"note",style:"margin-top:10px",text:"On the plan you can add items, find items in room photos, add a photo to an item, and drag them into place."}),
+      el("button",{type:"button",class:"btn block",style:"margin-top:6px",text:"Or tick items off a list instead",onclick:()=>{ close(); openRoomList(); }}));
+    setTimeout(() => inp.focus(), 250);
+  });
+}
+// the room on the plan, full screen and zoomed to it: everything for that room happens here
+function openRoomPlan(room){
+  const spot = roomSpot(room); if (!spot) return toast("Room "+room+" is not on the plans.");
+  const inRoom = records.filter(r => roomCode(r.roomNo)===room).map(r => r.key);
+  openEdit(null); cur.roomNo = room; cur.roomName = roomLabel(room); dirty = false;   // a stand-in, never saved: only the room's items are
+  MV = {key:cur.key, tool:"move", others:true, k:0, p:spot.p, arrange:new Set(inRoom), arrangeRoom:room, roomOnly:true, autoGo:true};
+  document.body.classList.add("mapfull"); show("edit"); goStep(STEPS.findIndex(s => s.map));
+}
+function leaveRoomPlan(){ document.body.classList.remove("mapfull"); cur = null; dirty = false; clearDraft(); MV = null; renderList(); show("list"); }
+function openRoomList(){
   const counts = new Map();   // dRofus code -> how many
   let type = null, room = ""; regExtras();
   openSheet("A whole room", (body, close) => {
@@ -1405,6 +1430,12 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     img.close && img.close(); }
   return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam}; }
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
+async function addAssetsIn(room, counts){
+  const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let keys = [];
+  try { keys = await makeRoomAssets(room, counts); }
+  finally { cur = keep.cur; curIsNew = keep.curIsNew; aiFilled = keep.aiFilled; aiWhy = keep.aiWhy; lkMine = keep.lkMine; dirty = keep.dirty; step = keep.step; if (keep.tpl) setTemplate(keep.tpl); MV = keep.mv; renderList(); if (cur && !$("view-edit").hidden) renderForm(); }
+  return keys;
+}
 async function addAssetAt(o, room, plan, x, y){
   const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let key = null;
   try { const counts = new Map([[o.c, 1]]); const ks = await makeRoomAssets(room, counts, {p:plan, x, y}); key = ks[0]; }
@@ -1565,7 +1596,7 @@ function renderMap(form){
   // a pin from the room number, until the person places their own
   let msg = "";
   const spot = roomSpot(cur.roomNo), onlyAuto = hasMarks(cur) && cur.loc.m.every(m => m.auto);
-  if (spot && !(cur.loc && cur.loc.off) && (!hasMarks(cur) || (onlyAuto && (cur.loc.p!==spot.p || cur.loc.m[0].x!==spot.x || cur.loc.m[0].y!==spot.y)))) {
+  if (!(MV && MV.roomOnly && MV.key===cur.key) && spot && !(cur.loc && cur.loc.off) && (!hasMarks(cur) || (onlyAuto && (cur.loc.p!==spot.p || cur.loc.m[0].x!==spot.x || cur.loc.m[0].y!==spot.y)))) {
     cur.loc = {p:spot.p, m:[{t:"pin",x:spot.x,y:spot.y,auto:1}]}; dirty = true; }
   if (hasMarks(cur) && cur.loc.m.every(m => m.auto)) msg = "Placed in room "+roomLabel(spot ? spot.c : cur.roomNo)+" from the room number. Drag the "+itemWord()+" to its spot.";
   else if (!hasMarks(cur)) msg = cur.roomNo && planForRoom(cur.roomNo) ? "Room "+roomLabel(cur.roomNo)+" was not found on the plan. Zoom in to find it, then tap Pin and tap the spot." : "Pick the plan, then tap Pin and tap where the asset is. Or tap Draw to circle it.";
@@ -1596,7 +1627,9 @@ function renderMap(form){
       if (mine) cur.loc = {p:mv.p, m:[], off:true};
       changed(v==="all" ? "All items in "+roomLabel(rm)+" taken off the plan." : "Taken off the plan."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     el("button",{type:"button",class:"mtool mtadd",onclick:()=>addItemSheet()}, ico('<path d="M12 5v14M5 12h14"/>'), el("span",{text:"Add item"})),
+    el("button",{type:"button",class:"mtool mtphoto",onclick:()=>photosSheet()}, ico('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'), el("span",{text:"Photos"})),
     full);
+  if (mv.roomOnly) for (const b of tools.querySelectorAll(".mtool")) if (/^(Pin|Draw|Undo)$/.test(b.textContent.trim())) b.hidden = true;   // these are for one asset
   // full screen: a top bar with the building/floor to switch plans, the message line, and Done
   const fbar = el("div",{class:"mapfbar"},
     el("div",{class:"mapfplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"mfp"+(p.id===mv.p?" on":""),onclick:()=>{ if (p.id===mv.p) return; mv.p = p.id; mv.k = 0; renderForm(); }}, el("b",{text:p.short}), el("span",{text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")})))),
@@ -1618,9 +1651,10 @@ function renderMap(form){
   { const fr = el("input",{type:"text",class:"mapfroom",placeholder:"Room, e.g. MD043",autocapitalize:"characters",list:dl.id||"",value:room.value||""});
     const go = () => { room.value = fr.value; goRoom(); const c = roomCode(fr.value); if (c && roomNameOf(c)) fr.value = room.value = roomLabel(c); }; fr.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } }); fr.addEventListener("change", go);
     fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
-  if (mv.arrange) { status.textContent = "These are the items you added to "+roomLabel(mv.arrangeRoom)+". Drag each one to where it is. Zoom in with two fingers if they are close.";
-    const donePlacing = () => { document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
-    const fd = fbar.querySelector(".mapfdone"); if (fd) { fd.textContent = "Done placing"; fd.onclick = donePlacing; }
+  if (mv.arrange) { status.textContent = mv.roomOnly ? roomLabel(mv.arrangeRoom)+": "+(mv.arrange.size ? mv.arrange.size+" item"+(mv.arrange.size>1?"s":"")+" here. " : "")+"Add item or Photos to add more. Drag items to where they are."
+      : "These are the items you added to "+roomLabel(mv.arrangeRoom)+". Drag each one to where it is. Zoom in with two fingers if they are close.";
+    const donePlacing = () => { if (mv.roomOnly) { leaveRoomPlan(); return; } document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
+    const fd = fbar.querySelector(".mapfdone"); if (fd) { fd.textContent = mv.roomOnly ? "Done" : "Done placing"; fd.onclick = donePlacing; }
     panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:donePlacing}, "Done placing: show the room list")); }
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
   const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
@@ -1765,8 +1799,9 @@ function renderMap(form){
     const turn = el("button",{type:"button",class:"mtool",onclick:()=>{ t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn"}));
     const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ if (t.kind==="cur") { cur.loc = {p:mv.p, m:[], off:true}; changed("Taken off the plan."); } else { await offPlan(t.key); } mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Remove"}));
     const open = t.kind==="rec" ? el("button",{type:"button",class:"mtool",onclick:()=>{ openFromList(t.r); }}, el("span",{text:"›"}), el("span",{text:"Open"})) : null;
+    const pic = (t.kind==="rec" || (t.kind==="cur" && !mv.roomOnly)) ? el("button",{type:"button",class:"mtool",onclick:()=>itemPhoto(t)}, el("span",{text:"📷"}), el("span",{text:"Photo"+((t.kind==="rec" ? t.r : cur).photos && (t.kind==="rec" ? t.r : cur).photos.length ? " ("+(t.kind==="rec" ? t.r : cur).photos.length+")" : "")})) : null;
     const more = el("button",{type:"button",class:"mtool"+(mv.pick?" on":""),onclick:()=>{ mv.pick = !mv.pick; mv.multi = new Set([t.key]); status.textContent = mv.pick ? "Tap the other items to select them too. Then drag any one to move them all." : ""; showSel(); draw(); }}, el("span",{text:"⊕"}), el("span",{text:"Select more"}));
-    selBar.replaceChildren(...[art, el("div",{class:"grow"}, el("b",{text:String(x.icsName || x.name || "Asset").split(",")[0]}), el("small",{text:[x.id, x.room ? roomLabel(x.room) : "", t.kind==="arc" ? "earlier batch" : ""].filter(Boolean).join(" · ")})), turn, rem, more, open,
+    selBar.replaceChildren(...[art, el("div",{class:"grow"}, el("b",{text:String(x.icsName || x.name || "Asset").split(",")[0]}), el("small",{text:[x.id, x.room ? roomLabel(x.room) : "", t.kind==="arc" ? "earlier batch" : ""].filter(Boolean).join(" · ")})), turn, rem, pic, more, open,
       el("button",{type:"button",class:"mtool",onclick:()=>{ mv.sel = null; showSel(); draw(); },"aria-label":"Done"}, el("span",{text:"✓"}), el("span",{text:"Done"}))].filter(Boolean));
     selBar.hidden = false; }
   // gestures: one finger moves the plan, drags a symbol or its turn handle, or draws; two fingers pinch to zoom
@@ -1844,6 +1879,50 @@ function renderMap(form){
     if (mv.tool==="move" && tap) { if (mv.fan) { mv.fan = null; draw(); }
       if (Date.now()-lastTap<320) { const k = Math.min(mv.k*2.2, 60); const wx = (e.offsetX-mv.tx)/mv.k, wy = (e.offsetY-mv.ty)/mv.k; mv.k = k; mv.tx = e.offsetX-wx*k; mv.ty = e.offsetY-wy*k; clampView(); draw(); lastTap = 0; } else lastTap = Date.now(); } };
   // Add item: search every ICS 1.11 item; what this room is likely to have comes first
+  // a photo of one item, kept with that item (camera on a phone, a file on a computer)
+  function itemPhoto(t){
+    const f = el("input",{type:"file",accept:"image/*",capture:"environment",multiple:true,hidden:true}); document.body.append(f);
+    f.onchange = async () => { const fs = [...f.files]; f.remove(); if (!fs.length) return; let n = 0;
+      for (const file of fs) { try { const p = await Store.addPhoto(await shrink(file));
+        if (t.kind==="cur") { cur.photos.push(p); curAdded.push(p); } else { (t.r.photos = t.r.photos || []).push(p); } n++; } catch(e) {} }
+      if (t.kind==="cur") changed(n+" photo"+(n>1?"s":"")+" added."); else { t.r.updatedAt = new Date().toISOString(); await Store.put(t.r).catch(() => toast("Could not save the photo. Try again.")); renderList(); }
+      status.textContent = n+" photo"+(n>1?"s":"")+" added to "+String((t.kind==="rec" ? t.r : cur).icsName || "the item").split(",")[0]+"."; showSel(); };
+    f.click(); }
+  // Photos: a photo of the selected item, or photos of the whole room to find what is in it
+  function photosSheet(){
+    const rm = roomCode(room.value) || roomCode(cur.roomNo) || "", type = rm ? roomTypeFor(roomNameOf(rm)) : null, t = mv.sel && entOf(mv.sel);
+    openSheet("Photos"+(rm ? " · "+roomLabel(rm) : ""), (body, close) => {
+      if (t && (t.kind==="rec" || (t.kind==="cur" && !mv.roomOnly))) body.append(el("button",{type:"button",class:"btn primary block",style:"margin-bottom:10px",onclick:()=>{ close(); itemPhoto(t); }},
+        el("b",{text:"Photo of "+String((t.kind==="rec" ? t.r : cur).icsName || "this item").split(",")[0]}), el("div",{class:"note",style:"color:inherit",text:"Kept with this item, like a photo taken on its own screen."})));
+      else body.append(el("p",{class:"note",text:"To add a photo to one item, tap the item on the plan first, then Photo."}));
+      const counts = new Map(), out = el("div"), msg = el("div",{class:"note",style:"font-size:16px;margin:6px 0"});
+      const add = el("button",{type:"button",class:"btn primary block",hidden:true,style:"margin-top:10px"});
+      const drawRes = () => { out.replaceChildren(); let n = 0;
+        for (const [c, k] of counts) { const o = icsByCode(c); if (!o) continue; n += k; const art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
+          out.append(el("div",{class:"radd",style:"width:100%;cursor:default"}, art, el("span",{class:"rname"}, el("span",{text:o.n}), o.extra ? el("span",{class:"chip bad",style:"font-size:12px;margin-left:6px",text:"Not in ICS 1.11"}) : ""),
+            el("button",{type:"button",class:"btn",style:"min-width:44px",text:"−",onclick:()=>{ const v = (counts.get(c)||0)-1; if (v>0) counts.set(c, v); else counts.delete(c); drawRes(); }}),
+            el("b",{style:"min-width:28px;text-align:center",text:String(k)}),
+            el("button",{type:"button",class:"btn",style:"min-width:44px",text:"+",onclick:()=>{ counts.set(c,(counts.get(c)||0)+1); drawRes(); }}))); }
+        add.hidden = !n; add.textContent = "Add "+n+" item"+(n>1?"s":"")+" to "+(rm ? roomLabel(rm) : "the room"); };
+      const pf = el("input",{type:"file",accept:"image/*",multiple:true,hidden:true});
+      const pb = el("button",{type:"button",class:"btn block",onclick:()=>pf.click()}, el("b",{text:"Find items in room photos"}), el("div",{class:"note",text:"Only if nobody is in the room. Take a few photos that together show the whole room. Photos are not kept."}));
+      pf.onchange = async () => { const fs = [...pf.files]; pf.value = ""; if (!fs.length) return; pb.disabled = true;
+        try { const res = await photosToItems(fs, x => msg.textContent = x, new Set(type ? type.items : [])); let n = 0;
+          for (const [c, k] of res.items) if (icsByCode(c) && !NOT_TX.has(c)) { counts.set(c, Math.max(counts.get(c)||0, k)); n += k; }
+          try { const k = NS+"seen:"+rm, old = JSON.parse(localStorage.getItem(k)||"[]"); localStorage.setItem(k, JSON.stringify([...new Set([...res.items.keys(), ...old])].slice(0,60))); } catch(e) {}
+          msg.replaceChildren(el("div",{text: n ? "Found about "+n+" item"+(n>1?"s":"")+" in "+fs.length+" photo"+(fs.length>1?"s":"")+". Check them against the room and change the numbers." : "No items were recognised. Use Add item instead."}),
+            ...detailRows(res, counts, drawRes),
+            ...(res.codes.length ? [el("div",{style:"margin-top:6px",text:"Codes seen: "+res.codes.join(", ")+". Type each into the right item's Asset ID."})] : []),
+            ...(res.people ? [el("div",{class:"warn",style:"margin-top:6px",text:"A person may be in a photo. The photos were not kept, but please only photograph empty rooms."})] : []));
+          drawRes();
+        } catch(e) { msg.textContent = "Photo recognition could not start on this device. Use Add item instead."; }
+        finally { pb.disabled = false; } };
+      add.onclick = async () => { add.disabled = true; add.textContent = "Adding…";
+        const keys = await addAssetsIn(rm || cur.roomNo || "", counts); if (mv.arrange) for (const k of keys) mv.arrange.add(k);
+        close(); status.textContent = keys.length+" item"+(keys.length>1?"s":"")+" added. Drag each one to where it is."; draw(); };
+      body.append(pb, pf, msg, out, add, el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Close",onclick:close}));
+    });
+  }
   // everyday words for what ICS 1.11 calls something else (a cupboard is mostly a CABINET there)
   const SYN = {cupboard:["cupboard","cabinet"], cabinet:["cabinet","cupboard"], desk:["desk","workstation"], workstation:["workstation","desk"],
     fridge:["fridge","refrigerator"], refrigerator:["refrigerator","fridge"], tv:["display screen","television"], television:["display screen","television"], screen:["screen","monitor"],
@@ -1853,7 +1932,7 @@ function renderMap(form){
     const rm = roomCode(room.value) || roomCode(cur.roomNo) || "";
     const type = rm ? roomTypeFor(roomNameOf(rm)) : null;
     let seen = []; try { seen = JSON.parse(localStorage.getItem(NS+"seen:"+rm)||"[]"); } catch(e) {}
-    const here = records.filter(r => rm && roomCode(r.roomNo)===rm).map(r => r.icsCode || r.drawnCode).filter(Boolean);
+    const here = records.filter(r => rm && roomCode(r.roomNo)===rm && hasMarks(r) && !(r.loc && r.loc.off)).map(r => r.icsCode || r.drawnCode).filter(Boolean);   // only what is on the plan now
     const rec = new Map();   // code -> why it is suggested
     for (const c of seen) rec.set(c, "seen in your photos");
     for (const c of here) if (!rec.has(c)) rec.set(c, "already in this room");
@@ -1871,13 +1950,14 @@ function renderMap(form){
           el("span",{class:"rname"}, el("span",{text:o.n}), el("small",{style:"display:block;opacity:.7;font-weight:500",text:o.c+(why ? " · "+why : "")}, o.extra ? el("span",{class:"chip bad",style:"font-size:12px;margin-left:6px;vertical-align:middle",text:"Not in ICS 1.11"}) : "")),
           el("span",{class:"rplus",text:"+"})); };
       const head = t => el("div",{class:"cap",style:"margin:10px 0 4px;font-weight:700",text:t});
-      const draw2 = () => { const t = q.value.trim().toLowerCase(), words = t.split(/\s+/).filter(Boolean); list.replaceChildren();
+      const draw2 = () => { const t = q.value.trim().toLowerCase().replace(/[^a-z0-9\s\-\/]+/g," "), words = t.split(/\s+/).filter(Boolean); list.replaceChildren();
         if (!words.length) { if (recItems.length) { list.append(head("Suggested for this room")); recItems.forEach(o => list.append(row(o, rec.get(o.c)))); }
           list.append(el("div",{class:"note",style:"margin-top:8px",text:"Type to search all "+(PACK.lists.ics||[]).length+" ICS 1.11 items."})); return; }
         const wd = (txt, v) => new RegExp("\\b"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(s|es)?\\b").test(txt);   // whole words: "desk" is not "desktop"
         const hit = (txt, w) => txt.includes(w) || (SYN[w] || []).some(v => wd(txt, v)) || Object.entries(SYN).some(([k, vs]) => w.length>2 && k.startsWith(w) && vs.some(v => wd(txt, v)));
         const all = [...(PACK.lists.ics||[]), ...[...EXTRA.values()]].filter(o => !NOT_TX.has(o.c) && words.every(w => hit((o.n+" "+o.c).toLowerCase(), w)));
-        const uniq = [...new Map(all.map(o => [o.c, o])).values()].map(o => [score(o), o]).sort((a,b) => b[0]-a[0] || String(a[1].n).localeCompare(String(b[1].n)));
+        const lit = o => words.every(w => (o.n+" "+o.c).toLowerCase().includes(w)) ? 1 : 0;   // the exact words typed come before other names for the same thing
+        const uniq = [...new Map(all.map(o => [o.c, o])).values()].map(o => [score(o), o, lit(o)]).sort((a,b) => (b[0]>=100?b[0]:0)-(a[0]>=100?a[0]:0) || b[2]-a[2] || b[0]-a[0] || String(a[1].n).localeCompare(String(b[1].n)));
         const top = uniq.filter(([s]) => s>0), rest = uniq.filter(([s]) => s===0);
         if (!uniq.length) { list.append(el("div",{class:"note",text:"No ICS 1.11 item matches “"+q.value+"”."})); return; }
         if (top.length) { list.append(head("Best for this room")); top.slice(0,40).forEach(([s,o]) => list.append(row(o, rec.get(o.c) || "similar to what is usual here"))); }
@@ -1936,6 +2016,7 @@ function renderMap(form){
   if (!msg) status.textContent = hasMarks(cur) ? (cur.loc.m.length===1 ? "1 mark" : cur.loc.m.length+" marks")+" on "+planName(cur.loc.p)+". Tentative spot only." : "";
   Maps.plan(mv.p).then(p => { if (MV!==mv || !cv.isConnected) return; P = p; mv.lastPlan = mv.p; const first = !mv.k; size();
     if (first) { mv.k = fitK(); clampView(); const f = mv.focus || (hasMarks(cur) && cur.loc.p===mv.p ? locCentre(cur.loc) : null); mv.focus = null; if (f) focusOn(f[0], f[1], roomK()); }
+    if (mv.autoGo) { mv.autoGo = false; setTimeout(() => { if (MV===mv && cv.isConnected) { size(); goRoom(); } }, 300); }   // once full screen has its size
     showPinHere(); draw(); }).catch(() => { status.textContent = "This plan has not downloaded yet. Connect to the internet once with the app open, then come back to this step."; });
 }
 
@@ -2076,7 +2157,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1205";
+const PACK_VERSION = "2026-12-08-1225";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
