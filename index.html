@@ -936,6 +936,15 @@ function lkFlags(r){
     for (const o of m.hits.slice(0,3)) out.push({L, o, text:lkText(L.warn || L.ask.title, o), chip:L.chip}); }
   return out;
 }
+// fill the empty boxes of this entry from a row already in a transfer list (matched by its column heading); the asset name is the dRofus item name
+function fillFromRow(o){ if (!cur || !o || !o.x) return 0; const H = {}; for (const [h, v] of Object.entries(o.x)) H[lkNorm(h)] = v; let n = 0;
+  if (o.ic && !cur.icsCode) { const it = (PACK.lists.ics||[]).find(x => x.c===o.ic); if (it && F.icsName) { pickItem("icsName", it); n++; } }
+  for (const [k, f] of Object.entries(F)) { if (!f || !f.col || k==="name" || String(cur[k]??"").trim()) continue; let v = H[lkNorm(f.col)]; if (v==null || v==="" || /^image no/i.test(v)) continue;
+    if (k==="purchase" || f.type==="date") v = String(v).slice(0,10);
+    if (f.opts && f.opts.length && !f.opts.includes(v)) { const hit = f.opts.find(x => lkNorm(x)===lkNorm(v) || lkNorm(x).startsWith(lkNorm(v))); if (!hit) continue; v = hit; }
+    cur[k] = v; aiFilled.add(k); aiWhy[k] = "from the transfer list"; n++; }
+  dirty = true; runLookups(); if (cur.icsName && !cur.nameManual) cur.name = cur.icsName;   // asset name = dRofus item name
+  renderForm(); return n; }
 // Ask once per asset number: "Already in the Biomed Asset Register. Do you want to continue?"
 let lkAsking = false;
 async function lkAsk(){
@@ -944,9 +953,10 @@ async function lkAsk(){
     const m = lkFind(L, cur); if (!m) continue; const key = lkNorm(cur[m.f]);
     if ((cur._okIds||[]).includes(key)) continue;
     lkAsking = true; const o = m.hits[0];
-    const ok = await confirmSheet(lkText(L.ask.title, o), lkText(L.ask.msg, o), L.ask.yes || "Continue");
+    const ok = await confirmSheet(lkText(L.ask.title, o), lkText(L.ask.msg, o), L.ask.yes || "Continue", false, L.ask.no);
     lkAsking = false; if (!cur) return;
-    if (ok) { (cur._okIds = cur._okIds || []).push(key); dirty = true; }
+    if (L.ask.fillRow) { (cur._okIds = cur._okIds || []).push(key); dirty = true; if (ok) { const n = fillFromRow(o); toast(n ? n+" boxes filled in from the transfer list." : "Nothing to fill in: the boxes already have values."); } }
+    else if (ok) { (cur._okIds = cur._okIds || []).push(key); dirty = true; }
     else { cur[m.f] = ""; aiFilled.delete(m.f); runLookups(); toast(L.ask.cleared || "Asset ID cleared."); }
     renderForm(); return;
   }
@@ -1711,8 +1721,7 @@ async function attachEvidence(keys, files, seenAt){
   for (const k of keys) { const r = records.find(x => x.key===k); if (!r) continue; const code = r.icsCode || r.drawnCode, L = (seenAt && seenAt.get(code)) || [];
     if (!L.length) continue; const i = used.get(code)||0; used.set(code, i+1); const s = L.slice().sort((a,b) => b.p-a.p)[i % L.length];
     if (s.tag) { if (!r.id) r.id = s.tag.b; if (!r.make && s.tag.mk) r.make = s.tag.mk; if (!r.model && s.tag.md) r.model = s.tag.md; }
-    try { const blob = await evidenceCrop(files[s.f], s.box); if (!blob) continue; const ph = await Store.addPhoto(blob); ph.at = await photoTime(files[s.f]); ph.evidence = 1; if (s.label) ph.label = 1;
-      (r.photos = r.photos||[]).unshift(ph); r.updatedAt = new Date().toISOString(); await Store.put(r); } catch(e) {} } }
+    if (s.tag) { r.updatedAt = new Date().toISOString(); await Store.put(r).catch(()=>{}); } } }   // no photo is put on the item: room photos stay with the room
 // yellow asset tags (PM…, PMBH…, HMN… on biomedical equipment): find yellow patches the size of a label, so each can be read close up
 function yellowTags(img, W, H){ const k = Math.min(1, 480/Math.max(W,H)), w = Math.round(W*k), h = Math.round(H*k), c = document.createElement("canvas"); c.width = w; c.height = h;
   const g = c.getContext("2d",{willReadFrequently:true}); g.drawImage(img, 0, 0, w, h); const d = g.getImageData(0,0,w,h).data, B = 6, gw = Math.ceil(w/B), gh = Math.ceil(h/B), on = new Uint8Array(gw*gh);
@@ -2684,7 +2693,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1036";
+const PACK_VERSION = "2026-12-09-1046";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3083,7 +3092,7 @@ async function openFromList(r){
   if (cur && dirty && !$("view-edit").hidden && cur.key!==r.key) {
     const ok = await confirmSheet("Save this asset first?", "You have changes to "+(cur.name || "the open asset")+". They are saved, then the other asset opens.", "Save and open", false);
     if (!ok) return; await saveCur(); $("sheets").replaceChildren(); }
-  openEdit(r);
+  openEdit(r); if (cur && cur.id) setTimeout(() => lkAsk(), 300);   // an asset ID already there (e.g. read from a tag): offer the transfer list row now
 }
 function openEdit(rec){
   curIsNew = !rec; curAdded = []; aiFilled = new Set(); aiWhy = {}; specSugg = []; dirty = false; ocrCache.clear(); lkMine = new Set();
@@ -3882,10 +3891,10 @@ function clearSheet(one, n, room){   // Clear on the plan: just the item being e
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(null); } }); obs.observe($("sheets"),{childList:true});
   });
 }
-function confirmSheet(title, msg, yes, danger){
+function confirmSheet(title, msg, yes, danger, no){
   return new Promise(res => { let done = false;
     const close = openSheet(title, (body, c) => { body.append(el("p",{text:msg,style:"margin:0"}),
-      el("div",{class:"row2"}, el("button",{type:"button",class:"btn",text:"Cancel",onclick:()=>{done=true;c();res(false);}}), el("button",{type:"button",class:"btn "+(danger?"danger":"primary"),text:yes,onclick:()=>{done=true;c();res(true);}}))); });
+      el("div",{class:"row2"}, el("button",{type:"button",class:"btn",text:no||"Cancel",onclick:()=>{done=true;c();res(false);}}), el("button",{type:"button",class:"btn "+(danger?"danger":"primary"),text:yes,onclick:()=>{done=true;c();res(true);}}))); });
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(false); } }); obs.observe($("sheets"),{childList:true});
   });
 }
@@ -4397,7 +4406,10 @@ async function loadRecords(){
   const b = $("banner");
   try { let got; try { got = await Store.list(); } catch(e) { await new Promise(r=>setTimeout(r,800)); Store.idb = null; got = await Store.list(); }
     records = got.sort((a,b)=>ordOf(a)-ordOf(b) || String(a.createdAt).localeCompare(String(b.createdAt))); b.hidden = true;
-    for (const r of records) if (fillDrofus(r)) Store.put(r).catch(()=>{});   // items saved before the dRofus number was filled in for them
+    for (const r of records) if (fillDrofus(r)) Store.put(r).catch(()=>{});
+    { let done = false; try { done = !!localStorage.getItem(NS+"noevid"); } catch(e) {}   // crops from room photos used to be put on items: take them off once
+      if (!done) { for (const r of records) { const ev = (r.photos||[]).filter(p => p.evidence); if (!ev.length) continue; r.photos = r.photos.filter(p => !p.evidence); ev.forEach(p => Store.delPhoto(p)); Store.put(r).catch(()=>{}); }
+        try { localStorage.setItem(NS+"noevid", "1"); } catch(e) {} } }   // items saved before the dRofus number was filled in for them
     // rooms saved before the plan names were known ("MD043") get the name the plan gives them ("MD043 OFFICE")
     if (PACK && PACK.lists && PACK.lists.roomnames) for (const r of records) { if (!r.roomNo) continue;
       const lab = roomLabel(r.roomNo), rn = String(r.roomName||"").trim().toUpperCase();
