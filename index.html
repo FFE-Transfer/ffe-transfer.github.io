@@ -1442,7 +1442,7 @@ function openBatch(){
     const pf = el("input",{type:"file",accept:"image/*,.zip,.rar,application/zip,application/vnd.rar,application/x-rar-compressed",multiple:true,hidden:true}), msg = el("div",{class:"note",style:"font-size:16px;margin:8px 0"}), out = el("div");
     const pd = el("input",{type:"file",multiple:true,hidden:true}); pd.setAttribute("webkitdirectory",""); pd.setAttribute("directory","");
     const pick = el("button",{type:"button",class:"btn primary block",text:"Choose photos, or a zip or rar file",onclick:()=>pf.click()});
-    const pickDir = el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Choose a folder",onclick:()=>pd.click()});
+    const pickDir = el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Choose folder/s",onclick:()=>pd.click()});
     const drop = el("div",{class:"dropzone",text:"Or drag room folders here from File Explorer. Select several with Ctrl or Shift, then drag them in together."});
     body.append(el("p",{text:"Choose all the photos at once, for example 100. Each photo needs the room number written on it, at the top or bottom (for example MD004 or MD004 Office). A photo with no room number goes with the photo before it. Or use one folder per room, each named with the room number (for example MD003), in a zip or rar file, or as folders: then the folder decides the room. Choosing a folder that holds the room folders brings them all in."}),
       el("p",{class:"note",text:"The app finds the items in each room's photos and makes draft items in that room, on the plan. You check and finish them later. Only photograph rooms with nobody in them."}), pick, pf, ...(matchMedia("(pointer:fine)").matches ? [pickDir, pd, drop]
@@ -2313,7 +2313,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1348";
+const PACK_VERSION = "2026-12-08-1352";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
