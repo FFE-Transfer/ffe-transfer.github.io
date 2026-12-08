@@ -488,7 +488,8 @@ select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12
       <details class="rawtext" id="rawtext" hidden><summary>Text found on the plate</summary><pre id="rawpre"></pre></details>
     </div>
     <div id="form"></div>
-    <button type="button" class="btn danger block" id="btn-delete" style="margin-top:16px" hidden>Delete this asset</button>
+    <button type="button" class="btn block" id="btn-dup" style="margin-top:16px" hidden>Duplicate this asset</button>
+    <button type="button" class="btn danger block" id="btn-delete" style="margin-top:12px" hidden>Delete this asset</button>
   </main>
   <div class="bar"><div class="wrap">
     <button type="button" class="btn" id="btn-prev">Cancel</button>
@@ -2216,7 +2217,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1259";
+const PACK_VERSION = "2026-12-08-1311";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2461,6 +2462,39 @@ function holdToSelect(card, r){
   card.querySelectorAll("img").forEach(im => im.setAttribute("draggable","false"));
 }
 function endSelect(){ selecting = false; picked.clear(); renderList(); }
+// copies of assets: same item, room, condition and scores; next to the original on the plan, inside its room.
+// Each copy gets no Asset ID, serial or photos (those belong to one item only).
+async function dupRecords(list, n){
+  const made = [], off = [[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+  for (const r of list) for (let i=0;i<n;i++) {
+    const c = JSON.parse(JSON.stringify(r)); for (const f of ["id","serial","photos","_via","_removed","_auto","_carried"]) delete c[f];
+    c.key = newKey(); c.createdAt = c.updatedAt = new Date().toISOString(); c.by = whoAmI(); c.photos = []; c.copyOf = r.key;
+    if (c.loc && c.loc.m) { c.loc.m = c.loc.m.filter(m => m.t==="pin"); const pin = c.loc.m[0];
+      if (pin) { const [ox, oy] = off[i % off.length], k = 1 + Math.floor(i/off.length), pm = MAPS && MAPS.plans.find(p => p.id===c.loc.p) || {w:2384, h:3370};
+        let x = pin.x + ox*k*16/pm.w, y = pin.y + oy*k*16/pm.h; const b = BOUNDS[roomCode(c.roomNo)]; if (b && b.p===c.loc.p) { const q = clampIn(b, x, y); if (q) [x, y] = q; }
+        pin.x = +x.toFixed(5); pin.y = +y.toFixed(5); delete pin.auto; } else if (!c.loc.m.length) delete c.loc; }
+    try { const saved = await Store.put(c); records.push(saved); made.push(saved.key); } catch(e) {} }
+  renderList(); return made;
+}
+function askCopies(name){
+  return new Promise(res => { let n = 1, done = false;
+    openSheet("Duplicate", (body, close) => { const num = el("b",{style:"font-size:28px;min-width:48px;text-align:center",text:"1"});
+      const set = v => { n = Math.max(1, Math.min(50, v)); num.textContent = String(n); go.textContent = "Make "+n+" cop"+(n>1?"ies":"y"); };
+      const go = el("button",{type:"button",class:"btn primary block",text:"Make 1 copy",onclick:()=>{ done = true; close(); res(n); }});
+      body.append(el("p",{style:"margin:0 0 8px",text:name}),
+        el("p",{class:"note",style:"margin:0 0 10px",text:"Copies keep the item, room, condition and scores, and go on the plan next to the original. They get no Asset ID, serial or photos: add those to each one."}),
+        el("div",{style:"display:flex;align-items:center;justify-content:center;gap:16px;margin:6px 0 12px"},
+          el("button",{type:"button",class:"btn",style:"min-width:56px;font-size:24px",text:"−",onclick:()=>set(n-1)}), num,
+          el("button",{type:"button",class:"btn",style:"min-width:56px;font-size:24px",text:"+",onclick:()=>set(n+1)})), go,
+        el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Cancel",onclick:()=>{ done = true; close(); res(0); }})); },
+      () => { if (!done) res(0); }); });
+}
+async function duplicatePicked(){
+  const list = records.filter(r => picked.has(r.key)); if (!list.length) return;
+  const n = await askCopies(list.length===1 ? (list[0].name || "This asset") : list.length+" assets"); if (!n) return;
+  const made = await dupRecords(list, n); picked.clear(); selecting = false; renderList();
+  toast(made.length+" cop"+(made.length>1?"ies":"y")+" made. They are next to the originals on the plan.");
+}
 async function deletePicked(){
   const list = records.filter(r => picked.has(r.key)); if (!list.length) return;
   const nPhotos = list.reduce((a,r)=>a+(r.photos||[]).length,0), one = list.length===1;
@@ -2515,7 +2549,8 @@ function renderList(){
   const selbar = $("selbar"); selbar.hidden = !selecting;
   if (selecting) { const all = records.length && picked.size===records.length;
     selbar.replaceChildren(el("b",{text:picked.size+" selected"}),
-      el("button",{type:"button",class:"btn",text:all ? "Clear all" : "Select all",onclick:()=>{ if (all) picked.clear(); else records.forEach(r=>picked.add(r.key)); if (!picked.size) selecting = false; renderList(); }})); }
+      el("button",{type:"button",class:"btn",text:all ? "Clear all" : "Select all",onclick:()=>{ if (all) picked.clear(); else records.forEach(r=>picked.add(r.key)); if (!picked.size) selecting = false; renderList(); }}),
+      picked.size ? el("button",{type:"button",class:"btn primary",text:"Duplicate",onclick:duplicatePicked}) : ""); }
   $("btn-export").hidden = $("btn-add").hidden = selecting; $("btn-selcancel").hidden = $("btn-seldel").hidden = !selecting;
   $("btn-seldel").textContent = "Delete "+(picked.size||"");
   if (records.length && !shown) list.append(el("div",{class:"note",text:"No asset matches that search.",style:"padding:12px 4px"}));
@@ -2742,7 +2777,7 @@ function renderForm(){
   }
   $("btn-prev").textContent = step===0 ? "Cancel" : "Back";
   $("btn-next").textContent = step===STEPS.length-1 ? "Save asset" : (st.id==="photo" && !cur.photos.length && !cur.barcode ? "Skip photos" : "Next: "+STEPS[step+1].t);
-  $("btn-delete").hidden = curIsNew || step!==STEPS.length-1;
+  $("btn-delete").hidden = curIsNew || step!==STEPS.length-1; $("btn-dup").hidden = curIsNew;
 }
 
 /* ---------- photos and nameplate reading ---------- */
@@ -3681,6 +3716,9 @@ $("btn-next").onclick = () => step===STEPS.length-1 ? saveCur() : goStep(step+1)
 })();
 let qT; $("q").addEventListener("input", e => { clearTimeout(qT); qT = setTimeout(() => { query = e.target.value; renderList(); }, 150); });
 $("btn-save").onclick = saveCur; $("btn-delete").onclick = deleteCur;
+$("btn-dup").onclick = async () => { if (!cur || curIsNew) return; const n = await askCopies(cur.name || "This asset"); if (!n) return;
+  const src = Object.assign({}, cur); delete src._removed; const made = await dupRecords([src], n);
+  toast(made.length+" cop"+(made.length>1?"ies":"y")+" of "+(cur.name || "this asset")+" made, next to it on the plan. Your changes here are not saved yet: tap Save."); };
 $("btn-cam").onclick = () => $("in-cam").click(); $("btn-gal").onclick = () => $("in-gal").click();
 for (const id of ["in-cam","in-gal"]) $(id).addEventListener("change", e => { const fl = [...e.target.files]; e.target.value = ""; addFiles(fl); });
 
