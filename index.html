@@ -1472,7 +1472,18 @@ async function getRec(onStep){
   const D = lab.dim, V = lab.codes.map((c,i) => { const v = new Float32Array(D); let n = 0; for (let j=0;j<D;j++) { v[j] = lab.q[i*D+j]*lab.scale; n += v[j]*v[j]; } n = Math.sqrt(n); for (let j=0;j<D;j++) v[j] /= n; return v; });
   const AV = []; if (lab.aq) for (let i=0;i<lab.aq.length/D;i++) { const v = new Float32Array(D); let n = 0; for (let j=0;j<D;j++) { v[j] = lab.aq[i*D+j]*lab.ascale; n += v[j]*v[j]; } n = Math.sqrt(n); for (let j=0;j<D;j++) v[j] /= n; AV.push(v); }
   for (const e of (lab.extras||[])) if (!EXTRA.has(e.c)) EXTRA.set(e.c, {c:e.c, n:e.n, t:e.n, extra:1});
-  REC = {sess, codes:lab.codes, V, D, AV, fam:lab.fam||[]}; return REC; }
+  // the rest of ICS 1.11 and the FFE lists: more kinds (weighed only where usual, or in stores), and every row's description
+  const unpack = (b64, sc, k) => { const bin = atob(b64), out = []; for (let i=0;i<bin.length/D;i++) { const v = new Float32Array(D); let n = 0;
+      for (let j=0;j<D;j++) { let x = bin.charCodeAt(i*D+j); if (x>127) x -= 256; v[j] = x*sc; n += v[j]*v[j]; } n = Math.sqrt(n)||1; for (let j=0;j<D;j++) v[j] /= n; out.push(v); } return out; };
+  const nCore = lab.codes.length, codes = lab.codes.slice();
+  if (lab.more) { V.push(...unpack(lab.more.q, lab.more.scale)); codes.push(...lab.more.codes); }
+  const IV = lab.items ? unpack(lab.items.q, lab.items.scale) : [], kindOf = new Map(), members = new Map(), ivOf = new Map();
+  if (lab.items) lab.items.codes.forEach((c, i) => { const k = lab.items.kind[i]; kindOf.set(c, k); ivOf.set(c, IV[i]); if (!members.has(k)) members.set(k, []); members.get(k).push(c); });
+  const active = new Uint8Array(codes.length); active.fill(1, 0, nCore);
+  REC = {sess, codes, V, D, AV, fam:lab.fam||[], nCore, active, kindOf, members, ivOf}; return REC; }
+let MORE_PRIOR = 2;   // the less common kinds need a clearer photo than the common ones
+// the rows of the same kind as this code (same name before the first comma)
+const siblingsOf = (rec, c) => rec.members.get(rec.kindOf.get(c)) || [c];
 // the details that decide the ICS row (L shaped or straight, adjustable or fixed height…), answered from the crop that shows each
 // one most clearly. The person can change any answer with one tap, because small details are hard to see in a photo.
 const famResolve = (f, ans) => { const hit = f.res.find(([w]) => Object.entries(w).every(([k,v]) => ans[k]===v)); return hit ? hit[1] : null; };
@@ -1494,8 +1505,9 @@ async function embedRegion(rec, img, sx, sy, sw, sh){
   for (let i=0;i<256*256;i++) { x[i] = px[i*4]/255; x[65536+i] = px[i*4+1]/255; x[131072+i] = px[i*4+2]/255; }
   const out = await rec.sess.run({pixel_values: new ort.Tensor("float32", x, [1,3,256,256])}); const v = out[Object.keys(out)[0]].data;
   let n = 0; for (let j=0;j<rec.D;j++) n += v[j]*v[j]; n = Math.sqrt(n);
-  const sims = rec.V.map(t => { let d = 0; for (let j=0;j<rec.D;j++) d += t[j]*v[j]; return 100*d/n; });
-  const m = Math.max(...sims), e = sims.map(s => Math.exp(s-m)), z = e.reduce((a,b)=>a+b,0); const out2 = e.map(x => x/z);
+  const A = rec.active, sims = rec.V.map((t, i) => { if (A && !A[i]) return -1e9; let d = 0; for (let j=0;j<rec.D;j++) d += t[j]*v[j]; return 100*d/n - (i>=rec.nCore ? MORE_PRIOR : 0); });
+  // the common kinds are scored among themselves (so adding rare kinds does not water them down); a rare kind is scored on the same scale
+  const nc = rec.nCore || sims.length, m = Math.max(...sims.slice(0, nc)), e = sims.map(s => s<-1e8 ? 0 : Math.exp(s-m)), z = e.slice(0, nc).reduce((a,b)=>a+b,0); const out2 = e.map(x => x/z);
   const emb = new Float32Array(rec.D); for (let j=0;j<rec.D;j++) emb[j] = v[j]/n; out2.emb = emb; return out2; }
 // one row per item whose details decide its ICS row: the guess is ticked, and one tap changes it (and the item in the list)
 function detailRows(res, counts, redraw){
@@ -1636,6 +1648,9 @@ async function attachEvidence(keys, files, seenAt){
       (r.photos = r.photos||[]).unshift(ph); r.updatedAt = new Date().toISOString(); await Store.put(r); } catch(e) {} } }
 async function photosToItems(files, onStep, likely){   // likely: kinds usual in this kind of room, weighted up
   const rec = await getRec(onStep), best = new Map(), codes = new Map(), detail = new Map(), tops = [], seenAt = new Map(); let people = 0;
+  // the kinds beyond the common ones are weighed only where this kind of room usually has one of their rows, or in a store
+  const kindUsual = c => !!(likely && likely.size && siblingsOf(rec, c).some(x => likely.has(x)));
+  rec.active.fill(1, 0, rec.nCore); for (let i=rec.nCore; i<rec.codes.length; i++) rec.active[i] = kindUsual(rec.codes[i]) ? 1 : 0;
   for (let f=0; f<files.length; f++) {
     onStep && onStep("Looking at photo "+(f+1)+" of "+files.length+"…");
     const img = await createImageBitmap(files[f]), W = img.width, H = img.height, S = Math.min(W,H)*0.55, cells = [];
@@ -1648,7 +1663,7 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
         const p = await embedRegion(rec, img, x0, y0, w0, h0); cells.push({r:10+r, c, p, box:[x0, y0, w0, h0]}); } }
     // how sure the photo has to be: higher for things this kind of room does not usually have, and for clinical equipment
     // (monitors, pumps, scales, ECG… look like any box with a screen); a store room can have anything, but clinical items still need to be clear
-    const isClin = c => /^MM/.test(c), usual = c => (likely && likely.size && likely.has(c)) || c==="FQSN-002";   // wire baskets turn up in any room
+    const isClin = c => /^MM/.test(c), usual = c => (likely && likely.size && likely.has(c)) || c==="FQSN-002" || (rec.codes.indexOf(c) >= rec.nCore && kindUsual(c));   // wire baskets turn up in any room
     if (!STORE_ANY) { const a = rec.codes.indexOf("FQSN-002"), z = rec.codes.indexOf("FQSN-007");   // outside a store, wire mesh "bins" are wire baskets / trays
       if (a>=0 && z>=0) for (const cl of [whole, ...cells.map(x => x.p)]) { cl[a] += cl[z]; cl[z] = 0; } }
     if (likely && likely.size && !STORE_ANY) for (const f of rec.fam) {   // kinds that differ only in detail (wire shelving or bookcase…) count together as the one usual here; the detail questions then say which
@@ -1674,7 +1689,15 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
         if (d && !STORE_ANY && seen.has("FQSN-002") && rec.fam[d.fi].qs.some(q => q.k==="kind" && q.o.some(o => o.v==="book"))) { d.ans.kind = "book"; d.sure.kind = false; d.code = famResolve(rec.fam[d.fi], d.ans) || d.code; }   // shelves holding wire baskets in an office: a bookcase
         if (d && likely && likely.size && !likely.has(d.code)) { const f = rec.fam[d.fi];   // not clear in the photo: prefer what this kind of room usually has
           for (const q of f.qs) { if (d.sure[q.k] || !/^(drawers|size)$/.test(q.k)) continue;   /* only how big it is; never desk shape or height */ for (const o of q.o) { const a2 = Object.assign({}, d.ans, {[q.k]:o.v}), c3 = famResolve(f, a2); if (c3 && likely.has(c3) && !(c3!==code && seen.has(c3))) { d.ans = a2; d.code = c3; break; } } if (likely.has(d.code)) break; } }
-        const c2 = d ? d.code : code; if (c2!==code) for (const x of L) x.from = code; if (d && !detail.has(c2)) detail.set(c2, d); merged.set(c2, (merged.get(c2)||[]).concat(L)); } seen.clear(); for (const [k,v] of merged) seen.set(k, v); }
+        let c3 = d ? d.code : code;
+        if (!d && rec.ivOf.size && !/^FQSN-00[237]$|^FQSM-0(0[3-9]|10)$/.test(code)) {   /* baskets and pedestals have their own counting rules */   // no detail questions for this kind: pick the row whose description best matches what the photo shows (sizes aside)
+          const sibs = siblingsOf(rec, code).filter(x => rec.ivOf.has(x)); if (sibs.length > 1) { const e = new Float32Array(rec.D); let k = 0;
+            for (const cl of L) { const v = cl.p && cl.p.emb; if (!v) continue; for (let j=0;j<rec.D;j++) e[j] += v[j]; k++; }
+            if (k) { const sc = x => { const t = rec.ivOf.get(x); let s2 = 0; for (let j=0;j<rec.D;j++) s2 += t[j]*e[j]; return s2/k; };
+              const base = rec.ivOf.has(code) ? sc(code) : -1; let bx = code, bv = base; for (const x of sibs) { const v = sc(x); if (v > bv) { bv = v; bx = x; } }
+              const lk = x => !!(likely && likely.size && likely.has(x));
+              if (bx!==code && bv - base > 0.012 && !seen.has(bx) && (lk(bx) || !lk(code)) && !(lk(code) && !lk(bx))) c3 = bx; } } }   /* never away from a row this room usually has */
+        const c2 = c3; if (c2!==code) for (const x of L) x.from = code; if (d && !detail.has(c2)) detail.set(c2, d); merged.set(c2, (merged.get(c2)||[]).concat(L)); } seen.clear(); for (const [k,v] of merged) seen.set(k, v); }
     { let tc = null, tv = 0; for (const [code, L] of seen) for (const cl of L) { const v = Math.max(...cl.p); if (v>tv) { tv = v; tc = code; } } tops[f] = tc; }   // what this photo shows most
     for (const [code, L] of seen) {   // touching cells showing the same kind are one item
       const grid = L.filter(x => x.r>=0 && x.r<3), left = new Set(grid.map(x => x.r*3+x.c)); let n = 0;
@@ -2540,7 +2563,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1851";
+const PACK_VERSION = "2026-12-08-2015";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
