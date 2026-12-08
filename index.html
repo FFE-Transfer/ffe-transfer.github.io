@@ -2619,7 +2619,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0920";
+const PACK_VERSION = "2026-12-09-0921";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2833,7 +2833,7 @@ async function restoreDraft(){
 const isScore = f => !!(f && f.opts && f.opts.length>7 && f.opts.every(o => /^\d{1,2}$/.test(o)));
 const missing = r => { const d = defsOf(r); return ["name", ...Object.keys(d.F).filter(k => isScore(d.F[k]))].filter((k, i, a) => d.F[k] && a.indexOf(k)===i).filter(k => !String(r[k]??"").trim()); };
 const OPTIONAL_QUIET = new Set(["id","make","model","serial","modelName","barcode"]);   // never nag about these
-const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => !OPTIONAL_QUIET.has(k) && Fr[k] && !String(r[k]??"").trim()); };
+const toAdd = r => [];   // nothing beyond the name and the transfer scores is ever flagged (make, model, purchase date, fits new location… are all optional)
 const short = (r, k) => defsOf(r).F[k].label.replace(/ \(.*\)$/,"").replace(/\?$/,"");
 const addText = (r, a) => "To add: "+a.slice(0,3).map(k => short(r,k)).join(", ")+(a.length>3 ? " +"+(a.length-3)+" more" : "");
 const needText = (r, m) => "Needs "+m.slice(0,2).map(k=>short(r,k).toLowerCase()).join(" and ")+(m.length>2?" and "+(m.length-2)+" more":"");
