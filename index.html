@@ -225,6 +225,7 @@ html{scroll-behavior:smooth}
 .mapfdone{flex:0 0 auto;min-height:48px;padding:0 22px}
 .mapwrap.full .mapfmsg:not(:empty){display:block;position:absolute;left:12px;right:12px;bottom:14px;background:rgba(255,255,255,.95);border-radius:12px;padding:10px 14px;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.15);pointer-events:none}
 .mapopen{margin:6px 0 10px}
+.sheet .rpal .radd{flex:0 0 auto;height:auto;min-height:58px;padding-top:8px;padding-bottom:8px;align-items:center} .sheet .rpal .rname{white-space:normal;line-height:1.25}
 .updbar{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:200;display:flex;gap:10px;align-items:center;background:#0f3b33;color:#fff;padding:12px 14px;border-radius:14px;font-size:17px;box-shadow:0 6px 22px rgba(0,0,0,.3)} .updbar span{flex:1} .updbar .btn{min-height:48px}
 .mapwrap:not(.full) .mtools{display:none}
 .mapwrap:not(.full) .mapcv{height:220px;pointer-events:none}
@@ -1994,24 +1995,31 @@ function renderMap(form){
     let added = 0;
     openSheet("Add an item"+(rm ? " to "+roomLabel(rm) : ""), (body, close) => {
       const q = el("input",{type:"search",placeholder:"Search all ICS 1.11 items, e.g. cupboard",autocomplete:"off",style:"font-size:18px;width:100%"});
-      const msg = el("div",{class:"note",style:"margin:6px 0"}), list = el("div",{class:"rpal",style:"max-height:55vh;overflow:auto"});
+      const msg = el("div",{class:"note",style:"margin:6px 0"}), list = el("div",{class:"rpal",style:"max-height:34vh;overflow:auto"});
       const row = (o, why) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
         return el("button",{type:"button",class:"radd",style:"width:100%",onclick:()=>place(o)}, art,
           el("span",{class:"rname"}, el("span",{text:o.n}), el("small",{style:"display:block;opacity:.7;font-weight:500",text:o.c+(why ? " · "+why : "")}, o.extra ? el("span",{class:"chip bad",style:"font-size:12px;margin-left:6px;vertical-align:middle",text:"Not in ICS 1.11"}) : "")),
           el("span",{class:"rplus",text:"+"})); };
       const head = t => el("div",{class:"cap",style:"margin:10px 0 4px;font-weight:700",text:t});
-      const draw2 = () => { const t = q.value.trim().toLowerCase().replace(/[^a-z0-9\s\-\/]+/g," "), words = t.split(/\s+/).filter(Boolean); list.replaceChildren();
-        if (!words.length) { if (recItems.length) { list.append(head("Suggested for this room")); recItems.forEach(o => list.append(row(o, rec.get(o.c)))); }
-          list.append(el("div",{class:"note",style:"margin-top:8px",text:"Type to search all "+(PACK.lists.ics||[]).length+" ICS 1.11 items."})); return; }
-        const wd = (txt, v) => new RegExp("\\b"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(s|es)?\\b").test(txt);   // whole words: "desk" is not "desktop"
+      // two lists that scroll on their own: what matches the words typed (exact first, then other names for the same thing),
+      // and below it what this room is likely to have
+      const list2 = el("div",{class:"rpal",style:"max-height:30vh;overflow:auto;border-top:2px solid var(--line);padding-top:4px"});
+      const draw2 = () => { const t = q.value.trim().toLowerCase().replace(/[^a-z0-9\s\-\/]+/g," "), words = t.split(/\s+/).filter(Boolean); list.replaceChildren(); list2.replaceChildren();
+        if (!words.length) { list.append(el("div",{class:"note",style:"margin:8px 0",text:"Type to search all "+(PACK.lists.ics||[]).length+" ICS 1.11 items, e.g. cupboard."}));
+          if (recItems.length) { list2.append(head("Recommended for this room")); recItems.forEach(o => list2.append(row(o, rec.get(o.c)))); } list2.hidden = !recItems.length; return; }
+        const wd = (txt, v) => new RegExp("\\b"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(s|es)?\\b").test(txt);
         const hit = (txt, w) => txt.includes(w) || (SYN[w] || []).some(v => wd(txt, v)) || Object.entries(SYN).some(([k, vs]) => w.length>2 && k.startsWith(w) && vs.some(v => wd(txt, v)));
-        const all = [...(PACK.lists.ics||[]), ...[...EXTRA.values()]].filter(o => !NOT_TX.has(o.c) && words.every(w => hit((o.n+" "+o.c).toLowerCase(), w)));
-        const lit = o => words.every(w => (o.n+" "+o.c).toLowerCase().includes(w)) ? 1 : 0;   // the exact words typed come before other names for the same thing
-        const uniq = [...new Map(all.map(o => [o.c, o])).values()].map(o => [score(o), o, lit(o)]).sort((a,b) => (b[0]>=100?b[0]:0)-(a[0]>=100?a[0]:0) || b[2]-a[2] || b[0]-a[0] || String(a[1].n).localeCompare(String(b[1].n)));
-        const top = uniq.filter(([s]) => s>0), rest = uniq.filter(([s]) => s===0);
-        if (!uniq.length) { list.append(el("div",{class:"note",text:"No ICS 1.11 item matches “"+q.value+"”."})); return; }
-        if (top.length) { list.append(head("Best for this room")); top.slice(0,40).forEach(([s,o]) => list.append(row(o, rec.get(o.c) || "similar to what is usual here"))); }
-        if (rest.length) { list.append(head(top.length ? "All other matches" : "Matches")); rest.slice(0,120).forEach(([s,o]) => list.append(row(o, ""))); } };
+        const pool = [...new Map([...(PACK.lists.ics||[]), ...[...EXTRA.values()]].filter(o => !NOT_TX.has(o.c)).map(o => [o.c, o])).values()];
+        const txt = o => (o.n+" "+o.c).toLowerCase(), byName = (a,b) => (score(b)>=100) - (score(a)>=100) || String(a.n).localeCompare(String(b.n));
+        const exact = pool.filter(o => words.every(w => txt(o).includes(w))).sort(byName);
+        const other = pool.filter(o => !exact.includes(o) && words.every(w => hit(txt(o), w))).sort((a,b) => score(b)-score(a) || String(a.n).localeCompare(String(b.n)));
+        if (!exact.length && !other.length) list.append(el("div",{class:"note",text:"No ICS 1.11 item matches “"+q.value+"”."}));
+        if (exact.length) { list.append(head("Matches “"+words.join(" ")+"” ("+exact.length+")")); exact.slice(0,150).forEach(o => list.append(row(o, rec.get(o.c) || ""))); }
+        if (other.length) { list.append(head("Also relevant ("+other.length+")")); other.slice(0,150).forEach(o => list.append(row(o, rec.get(o.c) || (score(o)>0 ? "similar to what is usual here" : "")))); }
+        const recHere = [...exact, ...other].filter(o => score(o)>=3).sort((a,b) => score(b)-score(a) || String(a.n).localeCompare(String(b.n)));
+        const show2 = recHere.length ? recHere : recItems;
+        list2.append(head(recHere.length ? "Recommended for this room ("+recHere.length+")" : "Recommended for this room (nothing that matches, so all of them)"));
+        show2.slice(0,60).forEach(o => list2.append(row(o, rec.get(o.c) || "similar to what is usual here"))); list2.hidden = !show2.length; };
       const place = async o => {
         let [x, y] = toWorld(cw/2, ch/2); const b = BOUNDS[rm];
         if (b && b.p===mv.p) { if (!inPoly(x, y, b.pts)) { const s0 = roomSpot(rm); if (s0) { x = s0.x; y = s0.y; } } }
@@ -2023,7 +2031,7 @@ function renderMap(form){
         msg.textContent = added+" added"+(rm ? " to "+roomLabel(rm) : "")+". Last: "+String(o.n).split(",")[0]+". Tap more, or Done and drag them into place.";
         status.textContent = added+" item"+(added>1?"s":"")+" added. Drag each one to its spot."; };
       q.addEventListener("input", draw2);
-      body.append(q, msg, list, el("button",{type:"button",class:"btn primary block",style:"margin-top:10px",text:"Done",onclick:close}));
+      body.append(q, msg, list, list2, el("button",{type:"button",class:"btn primary block",style:"margin-top:10px",text:"Done",onclick:close}));
       draw2(); setTimeout(() => { try { q.focus(); } catch(e) {} }, 50);
     });
   }
@@ -2207,7 +2215,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1249";
+const PACK_VERSION = "2026-12-08-1254";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
