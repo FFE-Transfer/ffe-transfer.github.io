@@ -613,8 +613,8 @@ let ONLINE_OCR = false, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = n
 let TEXT = {
   appName:"FFE Transfer List Data Capture", subtitle:"Transfer List Data Capture \u00b7 PMBH", target:"AFM", recordCol:"CSTDCRECORDIDTX",
   emptySteps:["Tap Add asset and take photos of the asset: the nameplate, the asset tag and any labels.","Check the make, model and serial that were read, then tap the asset type and room."],
-  emptyExport:"Tap Export to save the Excel, with or without photos, on this phone. Copy it to your PC and paste the rows into the AFMO upload sheet.",
-  exportNote:"Export saves a working copy on this phone. On your PC, copy its rows into the Asset Data Upload sheet (the AFMO .xlsm template), then validate there.",
+  emptyExport:"Tap Export to save the Excel, with or without photos, on this device. Copy it to your PC and paste the rows into the AFMO upload sheet.",
+  exportNote:"Export saves a working copy on this device. On your PC, copy its rows into the Asset Data Upload sheet (the AFMO .xlsm template), then validate there.",
   exportSteps:["Open it, copy the rows under the header on the data sheet, and paste them into row 2 of the same sheet in the AFMO template.","In the template press Ctrl-Shift-V to validate."],
   setupSteps:["Open it, copy the rows under the header on the data sheet, and paste them into row 2 of the matching Data sheet in that category's AFMO .xlsm template.","Press Ctrl-Shift-V in the template to validate, then continue the data load as usual."],
   readme:["1. Open the AFMO {title} data load template (.xlsm) on your PC.","2. In this file, open the sheet “{sheet}” and copy every row under the header row.","3. In the template, paste them into row 2 of the sheet “{sheet}”.","4. In the template, press Ctrl-Shift-V to validate, then continue the data load as usual."]};
@@ -1448,7 +1448,7 @@ function openRoomList(){
           ...(res.people ? [el("div",{class:"warn",style:"margin-top:6px",text:"A person may be in "+(res.people>1?"some photos":"a photo")+". The photos were not kept, but please only photograph empty rooms."})] : []));
         try { localStorage.setItem(NS+"roomcodes", JSON.stringify({room, codes:res.codes})); } catch(e) {}
         try { const k = NS+"seen:"+room, old = JSON.parse(localStorage.getItem(k)||"[]"); localStorage.setItem(k, JSON.stringify([...new Set([...res.items.keys(), ...old])].slice(0,60))); } catch(e) {}
-      } catch(e) { pmsg.textContent = "Photo recognition could not start on this phone. Tap the items in below instead."; }
+      } catch(e) { pmsg.textContent = "Photo recognition could not start on this device. Tap the items in below instead."; }
       finally { pbtn.disabled = false; } };
     const photoBox = el("div",{class:"opt",style:"margin:10px 0"}, el("div",{class:"note",text:"Only if nobody is in the room: take a few photos that together show the whole room. The app suggests the items it sees, without counting any twice."}), pbtn, pfile, pmsg);
     body.append(el("label",{class:"lab",text:"Room"}), inp, codes, info, photoBox, el("div",{class:"lab",text:"Kind of room"}), types, pal, extra, go);
@@ -1457,7 +1457,7 @@ function openRoomList(){
 }
 
 
-// ---- room photos -> list of items, all on this phone (no internet) ----
+// ---- room photos -> list of items, all on this device (no internet) ----
 // MobileCLIP-S0 image model + one text vector per kind of item (made when the app is built). Each photo is looked at
 // whole and in 9 overlapping parts; a kind seen in several touching parts counts once, and across photos the most seen
 // in any one photo is kept, so the same item photographed twice is not counted twice. Bar codes and asset numbers are
@@ -1757,6 +1757,13 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     const have = peds.reduce((a, [, n]) => a+n, 0); if (peds.length && desks > have) { const [c] = peds[0]; best.set(c, best.get(c) + desks - have); } }
   return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam, tops, seenAt}; }
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
+// dRofus number, sub-group and sub-group code for an item, from ICS 1.11 or the FFE lists (our own NOICS- items have no dRofus number)
+function drofusOf(code){ const c = String(code||""); if (!c || /^NOICS/i.test(c)) return null; const gc = c.split("-")[0];
+  const g = (PACK.lists.ics||[]).find(o => o.gc===gc); return {icsCode:c, icsGroupCode:gc, icsGroup:g ? (g.sg||g.g||"") : ""}; }
+function fillDrofus(r){ let ch = false; if (!r || !r.icsName) return false;
+  let code = r.icsCode || ""; if (!code) { const o = (PACK.lists.ics||[]).find(o => o.n===r.icsName); code = o ? o.c : (r.drawnCode||""); }
+  const d = drofusOf(code); if (!d) return false;
+  for (const [k, v] of Object.entries(d)) if (v && !String(r[k]||"").trim()) { r[k] = v; ch = true; } return ch; }
 async function addAssetsIn(room, counts){
   const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let keys = [];
   try { keys = await makeRoomAssets(room, counts); }
@@ -1786,7 +1793,7 @@ async function makeRoomAssets(room, counts, at){
     for (const [k,v] of Object.entries(DEFAULTS)) if (F[k] && !cur[k]) cur[k] = v;
     cur.roomNo = room; runLookups();
     pickItem(F.icsName ? "icsName" : ITEM_ART.key, o); runLookups();
-    if (o.extra) { cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; }
+    if (o.extra) { cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; fillDrofus(cur); }
     if (spot) { const PLAN_PER_MM = ppm(spot.p), gap = Math.max(18, Math.max(...all.map(c => { const q = icsByCode(c); return q ? Math.max(...footprint({icsName:q.n})) : 500; }))*PLAN_PER_MM*1.1);   // real sizes, so the items do not sit on top of each other
       const dx = ((i%cols)-(cols-1)/2)*gap/W, dy = (Math.floor(i/cols)-(rows-1)/2)*gap/H;
       cur.loc = {p:spot.p, m:[at ? {t:"pin", x:at.x, y:at.y} : {t:"pin", x:+(spot.x+dx).toFixed(5), y:+(spot.y+dy).toFixed(5), auto:1}]}; }
@@ -2567,7 +2574,7 @@ async function savePlans(btn, status){
   try { const files = await planPdfs(); if (!files.length) { status.textContent = "No asset has a spot on a plan yet. Add one on the Map step, or fill in the room number."; return; }
     if (files.length===1) await saveFile(files[0].name, new Blob([files[0].bytes],{type:"application/pdf"}));
     else { const zip = new JSZip(); for (const f of files) zip.file(f.name, f.bytes); await saveFile("AFM plans - item locations "+today()+".zip", await zip.generateAsync({type:"blob",mimeType:"application/zip"})); }
-    status.textContent = "Saved on this phone (usually Downloads): "+files.map(f => f.name.replace(/ - item locations.*/,"")+" ("+f.n+")").join(", ")+". Tap an asset's symbol in a PDF reader to see its details.";
+    status.textContent = "Saved on this device (usually Downloads): "+files.map(f => f.name.replace(/ - item locations.*/,"")+" ("+f.n+")").join(", ")+". Tap an asset's symbol in a PDF reader to see its details.";
   } catch(e) { status.textContent = "The plans could not be made. Open the Map step once with internet, then try again."; }
   finally { btn.disabled = false; btn.textContent = label; }
 }
@@ -2595,7 +2602,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0826";
+const PACK_VERSION = "2026-12-09-0850";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2621,7 +2628,7 @@ async function openSlots(buf, code){
   const mk = await crypto.subtle.importKey("raw", unb64(got.k), "AES-GCM", false, ["decrypt"]);
   return crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(o,o+12)}, mk, buf.slice(o+12));
 }
-// the content key that also opens the plans; fetched again from data.bin with the saved code if this phone does not have it yet
+// the content key that also opens the plans; fetched again from data.bin with the saved code if this device does not have it yet
 async function contentKey(){
   let k = ""; try { k = localStorage.getItem(NS+"mk")||""; } catch(e) {}
   if (!k && savedCode()) { await fetchPack(savedCode()).then(p => Store.setKV("lists", p)).catch(() => 0); try { k = localStorage.getItem(NS+"mk")||""; } catch(e) {} }
@@ -2689,7 +2696,7 @@ function suggestSpecs(L, make, model, type){
   return top.filter(([s]) => s>=6 || (s>=4 && !specExact)).slice(0,5).map(([,i])=>L.raw[i]);
 }
 
-/* ---------- storage: everything stays on this phone (IndexedDB) ---------- */
+/* ---------- storage: everything stays on this device (IndexedDB) ---------- */
 const Store = {
   mode:"local", assets:null, idb:null, mem:new Map(), kv:new Map(), blobs:new Map(), cloudDown:false, ready:null,
   open(){ return new Promise((res,rej)=>{ const r = indexedDB.open(NS+"capture",2);
@@ -2805,7 +2812,8 @@ async function restoreDraft(){
   return true;
 }
 
-const missing = r => defsOf(r).req.filter(k => !String(r[k]||"").trim());
+const MUST = ["roomNo"];   // the space is always needed; make, model, serial and asset ID never are
+const missing = r => { const d = defsOf(r); return [...new Set([...d.req, ...MUST.filter(k => d.F[k])])].filter(k => !["make","model","serial","id","modelName","barcode"].includes(k)).filter(k => !String(r[k]||"").trim()); };
 const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => Fr[k] && !String(r[k]??"").trim()); };
 const short = (r, k) => defsOf(r).F[k].label.replace(/ \(.*\)$/,"").replace(/\?$/,"");
 const addText = (r, a) => "To add: "+a.slice(0,3).map(k => short(r,k)).join(", ")+(a.length>3 ? " +"+(a.length-3)+" more" : "");
@@ -2893,7 +2901,7 @@ function renderList(){
   const need = records.filter(r => missing(r).length).length;
   const tile = (n, label, cls) => el("div",{class:"stat "+(cls||"")}, el("b",{text:String(n)}), el("span",{text:label}));
   stats.append(tile(records.length, records.length===1?"asset":"assets"), tile(records.length-need, "ready", records.length-need?"good":""), tile(need, "to finish", need?"warn":""));
-  sum.append(el("span",{class:"chip",text:"Saved on this phone"}));
+  sum.append(el("span",{class:"chip",text:"Saved on this device"}));
   { const nb = notBackedUp(); if (nb) sum.append(el("button",{type:"button",class:"chip warn",style:"border:0;min-height:32px",text:nb+" not backed up · Back up",onclick:()=>doBackup(null,null)})); }
   if (installEvt && !isInstalled()) sum.append(el("button",{type:"button",class:"chip ai",style:"border:0;min-height:32px",text:"Install app",onclick:doInstall}));
   $("searchbox").hidden = records.length<4;
@@ -2917,7 +2925,7 @@ function renderList(){
           onclick:()=>{ if (FOLDED.has(rc)) FOLDED.delete(rc); else FOLDED.add(rc); try { localStorage.setItem(NS+"folded", JSON.stringify([...FOLDED])); } catch(e) {} renderList(); },
           onkeydown:e=>{ if (e.key==="Enter" || e.key===" ") { e.preventDefault(); e.currentTarget.click(); } }},
         el("span",{class:"chev",text:shut?"▸":"▾"}), el("b",{text: rc ? roomLabel(rc) : "No room yet"}, roomDone(rc) ? el("span",{class:"chip ok",style:"margin-left:8px;font-size:12px;vertical-align:middle",text:"✓ All items in"}) : "",
-          (() => { if (!rc) return ""; const np = roomPhotoCount(rc); return el("span",{class:"chip",role:"button",tabindex:"0",style:"margin-left:8px;font-size:12px;vertical-align:middle;cursor:pointer",text:"📷 "+(np ? np+" photo"+(np>1?"s":"") : "Photos"),onclick:e=>{ e.stopPropagation(); roomPhotosSheet(rc); },onkeydown:e=>{ if (e.key==="Enter") { e.stopPropagation(); roomPhotosSheet(rc); } }}); })()), el("span",{text:n+" item"+(n>1?"s":"")+(nd ? " · "+nd+" draft"+(nd>1?"s":"")+" left" : "")}),
+          ""), (() => { if (!rc) return ""; const np = roomPhotoCount(rc); return el("button",{type:"button",class:"chip",style:"display:inline-block;margin:2px 0 0;font-size:12px;cursor:pointer;border:0",text:"📷 "+(np ? np+" photo"+(np>1?"s":"") : "Photos"),onclick:e=>{ e.stopPropagation(); roomPhotosSheet(rc); }}); })(), el("span",{text:n+" item"+(n>1?"s":"")+(nd ? " · "+nd+" draft"+(nd>1?"s":"")+" left" : "")}),
         nd && !selecting ? el("button",{type:"button",class:"btn",text:"Finish room",onclick:stop(()=>finishRoom(rc))}) : "",
         rc && MAPS && roomSpot(rc) && !selecting ? el("button",{type:"button",class:"btn",text:"Open on plan",onclick:stop(()=>openRoomPlan(rc))}) : "")); }
     if (FOLDED.has(rc) && !q.length) return;   // folded room: heading only (a search shows everything)
@@ -2930,7 +2938,7 @@ function renderList(){
       thumb,
       el("div",{class:"meta"},
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
-        el("div",{class:"sub",text:[[r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ") || "No make, model or serial yet"}),
+        el("div",{class:"sub",text:[r.icsCode || r.drawnCode, [r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ")}),
         loc ? el("div",{class:"sub",text:loc}) : null,
         el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, r.draft ? el("span",{class:"chip ai",text:"Draft from photos"}) : null, r.draft && /\d{3,4}\s*(W|D|H|L)\b/i.test(r.icsName||"") ? el("span",{class:"chip warn",text:"Check the size"}) : null, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
@@ -3411,7 +3419,7 @@ function openScanner(k){
   }, stop);
 }
 
-/* --- reader 1: on this phone (Tesseract OCR; the photo never leaves the device) --- */
+/* --- reader 1: on this device (Tesseract OCR; the photo never leaves the device) --- */
 let ocrP = null, ocrProgress = null, readGen = 0, readBusy = null, readBeat = 0;
 // Leaving the app in the middle of a read: the phone may pause or stop the reader. Coming back, the read carries on by itself
 // (photos already read are kept); if the app was closed and reopened, the kept draft starts the read again.
@@ -3624,7 +3632,7 @@ async function readDevice(){
   const forKey = cur.key, first = !ocrP, photos = byTag(cur.photos).slice(0,8), gen = ++readGen;
   readBusy = forKey; readBeat = Date.now(); saveDraft();
   const gone = () => !cur || cur.key!==forKey || gen!==readGen;   // left this asset, or a newer read took over
-  setAi({busy:true,msg: first ? "Getting the on-phone reader ready. The first time takes a little longer…" : "Reading on this phone…"});
+  setAi({busy:true,msg: first ? "Getting the on-phone reader ready. The first time takes a little longer…" : "Reading on this device…"});
   try {
     const [w, dict] = await Promise.all([getOcr(), getDict()]);
     const merged = {unclear:[]}, texts = [], todo = photos.filter(p => !ocrCache.has(Store.pkey(p)));
@@ -3633,14 +3641,14 @@ async function readDevice(){
       const key = Store.pkey(p);
       if (!ocrCache.has(key) && !stopRead) {
         n++; const blob = await Store.photoBlob(p); if (!blob) continue;
-        ocrProgress = pr => { if (!gone() && !stopRead) setAi({busy:true,stopDevice:true,msg:"Reading on this phone… photo "+n+" of "+todo.length+", "+Math.round(pr*100)+"%"}); };
+        ocrProgress = pr => { if (!gone() && !stopRead) setAi({busy:true,stopDevice:true,msg:"Reading on this device… photo "+n+" of "+todo.length+", "+Math.round(pr*100)+"%"}); };
         const t0 = performance.now(), firstCanvas = await prep(blob,false,1800);
         let res = parsePlate(wordsOf((await w.recognize(firstCanvas, {}, {text:true,blocks:true})).data), dict);
         // weak read: try light-on-dark, then a smaller copy (very large lettering, as on a close-up label, reads badly at full size)
         // keep trying while the serial or model is missing: tables with drawn boxes and very large lettering often need another pass
         const score = r => r.strong + (r.serial?20:0) + (r.model?10:0) + (r.make?3:0);
         let bestCanvas = firstCanvas;
-        const firstMs = performance.now()-t0, budget = Math.min(9000, Math.max(3500, firstMs*2.5));   // extra attempts get a few seconds, scaled to this phone's speed
+        const firstMs = performance.now()-t0, budget = Math.min(9000, Math.max(3500, firstMs*2.5));   // extra attempts get a few seconds, scaled to this device's speed
         const tagPhoto = () => (res.asset_id || res.asset_label) && !(res._anchors && (res._anchors[RE_SERIAL.source] || res._anchors[RE_MODEL.source]));
         const passes = [[false,1800,"11",{flat:true}],[false,1500,"6"],[false,1400,"11",{rot:90}],[false,1400,"11",{rot:270}],[false,900,"11"],[true,1800,"11"],[false,700,"11"]];
         for (const [inv, side, psm, opt] of passes) {
@@ -3707,7 +3715,7 @@ if (window.visualViewport) { visualViewport.addEventListener("resize", fitSheets
 // deleting: keep the spot on the plan (data already copied to the computer) or remove it too (a trial entry)
 function deleteSheet(title, what, onPlan){
   return new Promise(res => { let done = false; const pick = (v, c) => { done = true; c(); res(v); };
-    openSheet(title, (body, c) => { body.append(el("p",{text:what+" will be removed from this phone for good.",style:"margin:0 0 10px"}),
+    openSheet(title, (body, c) => { body.append(el("p",{text:what+" will be removed from this device for good.",style:"margin:0 0 10px"}),
       ...(onPlan ? [
         el("button",{type:"button",class:"btn block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("keep", c)}, el("b",{text:"Delete the entry only"}), el("div",{class:"note",text:"Keeps its spot and details on the plan (in grey), for example when the data is already copied to your computer."})),
         el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text:"Delete the entry and its plan spot"}), el("div",{class:"note",style:"color:inherit",text:"Removes it from the plan too, for example a trial entry. Your other device removes the spot too when you next bring a file across."}))]
@@ -3803,7 +3811,7 @@ function openPicker(k){
       if (q && f.src==="ics") { const ws = q.toLowerCase().replace(/[^a-z0-9\s\-\/]+/g," ").split(/\s+/).filter(Boolean);
         const ex = [...EXTRA.values()].filter(o => !NOT_TX.has(o.c) && ws.every(w => (o.n+" "+o.c).toLowerCase().includes(w))).slice(0,25);
         if (ex.length) { res.append(el("div",{class:"note",style:"padding:10px 0 4px;font-weight:700",text:"Not in ICS 1.11 (from the new-building FFE lists)"}));
-          for (const o of ex) { const b = el("button",{type:"button",onclick:()=>{ cur.icsName = o.n; cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; for (const g of ["icsGroup","icsGroupCode"]) if (F[g]) cur[g] = ""; if (F.bg) cur.bg = o.bg || "";
+          for (const o of ex) { const b = el("button",{type:"button",onclick:()=>{ cur.icsName = o.n; cur.notIcs = 1; if (F.icsCode) cur.icsCode = ""; cur.drawnCode = o.c; for (const g of ["icsGroup","icsGroupCode"]) if (F[g]) cur[g] = ""; fillDrofus(cur); if (F.bg) cur.bg = o.bg || "";
               aiFilled.delete("icsName"); lkMine.delete("icsName"); dirty = true; if (!cur.nameManual) cur.name = buildName(cur); close(); renderForm(); }},
               el("span",{text:o.n}), el("small",{style:"display:block;opacity:.75",text:o.c+(o.mm && o.mm.length ? " · e.g. "+o.mm[0] : "")}), el("span",{class:"chip bad",style:"font-size:12px",text:"Not in ICS 1.11"}));
             if (ITEM_ART && k===ITEM_ART.key) { b.classList.add("artrow"); b.insertAdjacentHTML("afterbegin", artFor(o.n)); } res.append(b); } } }
@@ -3840,7 +3848,7 @@ function finishRoom(rc, then){
 async function saveCur(){
   const btn = $("btn-save"), wasNew = curIsNew; btn.disabled = true; btn.textContent = "Saving…"; $("btn-next").disabled = true;
   let rec = Object.assign({}, cur); const removed = rec._removed || []; delete rec._removed;
-  rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || ""; delete rec.draft;
+  rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || ""; delete rec.draft; fillDrofus(rec);
   rec.updatedAt = new Date().toISOString();
   let usedDraft = null;
   try {
@@ -3998,7 +4006,7 @@ async function doExport(kind, btn, status){
     }
     status.textContent = "";
     await saveFile(name, blob);
-    status.textContent = "Saved on this phone (usually the Downloads folder) as “"+name+"”."+(lost ? " "+lost+" photo(s) could not be fetched and are missing from the ZIP." : "")+" Copy it to your PC, then paste its rows into the AFMO upload sheet.";
+    status.textContent = "Saved on this device (usually the Downloads folder) as “"+name+"”."+(lost ? " "+lost+" photo(s) could not be fetched and are missing from the ZIP." : "")+" Copy it to your PC, then paste its rows into the AFMO upload sheet.";
   } catch(e) {
     const code = e && e.code;
     status.textContent = code==="declined" ? "" : code==="lib" ? "The Excel library did not load. Check your connection and reload the page." : code==="rate_limited" ? "A save prompt is already open. Answer it, then try again." : "The file could not be saved. Try again.";
@@ -4016,7 +4024,7 @@ function openExport(){
     const status = el("div",{class:"note",role:"status"});
     body.append(el("div",{class:"warnbox"}, el("b",{text:"This is not the final upload file"}),
       el("p",{text:TEXT.exportNote})),
-      el("ol",{class:"steps"}, el("li",{text:"Save the file on this phone."}), el("li",{text:"Copy it to your PC: USB cable, or however you normally move files from this phone."}),
+      el("ol",{class:"steps"}, el("li",{text:"Save the file on this device."}), el("li",{text:"Copy it to your PC: USB cable, or however you normally move files from this device."}),
         ...TEXT.exportSteps.map(t => el("li",{text:t}))));
     if (need) body.append(el("div",{class:"banner",style:"margin:0",text:need+" of "+records.length+" assets are missing required answers. The template will flag them when you validate."}));
     const b1 = el("button",{type:"button",class:"btn primary block",text:"Save Excel and photos (ZIP)"}), b2 = el("button",{type:"button",class:"btn block",text:"Save Excel only"});
@@ -4028,7 +4036,7 @@ function openExport(){
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per "+(TEXT.tplLabel||"asset category").toLowerCase()+", in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
-      el("div",{class:"opt"}, el("h3",{text:"Clear the list"}), el("p",{text:"Once the file is safely on your PC, remove these assets and photos from this phone to start the next batch."}),
+      el("div",{class:"opt"}, el("h3",{text:"Clear the list"}), el("p",{text:"Once the file is safely on your PC, remove these assets and photos from this device to start the next batch."}),
         el("button",{type:"button",class:"btn danger block",text:"Delete all "+records.length+" assets",onclick:async()=>{ close(); if (!(await confirmSheet("Delete all assets?","All "+records.length+" assets and their photos are removed for good. Do this only after the export is saved.","Delete all",true))) return;
           await arcAdd(records); const left = []; for (const r of records) { try { await Store.del(r.key); (r.photos||[]).forEach(p=>Store.delPhoto(p)); } catch(e) { left.push(r); } }
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
@@ -4069,7 +4077,7 @@ async function maybeInstallPopup(){
   });
 }
 function installCard(){
-  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), card = el("div",{class:"opt"}, el("h3",{text:"Install on this phone"}));
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), card = el("div",{class:"opt"}, el("h3",{text:"Install on this device"}));
   if (isInstalled()) card.append(el("div",{}, el("span",{class:"chip good",text:"Installed ✓"})), el("p",{text:"You are using the installed app."}));
   else if (installEvt) card.append(el("p",{text:"Puts the app on your home screen. It then opens full screen, with or without signal."}), el("button",{type:"button",class:"btn primary block",text:"Install app",onclick:doInstall}));
   else {
@@ -4108,7 +4116,7 @@ async function doBackup(btn, status){
     const name = winSafe(TEXT.appName,60)+" - backup "+today()+" "+new Date().toTimeString().slice(0,5).replace(":","")+".zip";
     await saveFile(name, blob);
     try { localStorage.setItem(NS+"backup", stamp); } catch(e) {}
-    if (status) status.textContent = "Backup saved on this phone (usually the Downloads folder) as “"+name+"”. It stays there even if the app is removed."+(lost?" "+lost+" photo(s) could not be read.":"");
+    if (status) status.textContent = "Backup saved on this device (usually the Downloads folder) as “"+name+"”. It stays there even if the app is removed."+(lost?" "+lost+" photo(s) could not be read.":"");
     renderList();
   } catch(e) { if (status) status.textContent = "The backup could not be saved. Try again."; }
   finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
@@ -4136,7 +4144,7 @@ async function doRestore(file, status, quiet){
       // deleted from a device to free space: do not bring it back, but keep its spot and details on the plan
       if (!have && goneHere[c.key] && String(goneHere[c.key]) >= String(c.updatedAt||"")) { await arcAdd([c]); skipped++; continue; }
       if (have && String(have.updatedAt||"") >= String(c.updatedAt||"")) { kept++; continue; }
-      if (data.kind==="plan") {   // a shared-plan update has no photos: keep the photos this phone has
+      if (data.kind==="plan") {   // a shared-plan update has no photos: keep the photos this device has
         const r = Object.assign({}, c, {photos: have ? (have.photos||[]) : []}); delete r.photoFiles;
         const me = whoAmI(), from = c._via || data.by || "another phone";
         if ((!have || have._via) && !(me && from===me && !c._via)) r._via = from; else delete r._via;   // your own items from your other device are yours   // made on another phone: its photos are there
@@ -4208,7 +4216,7 @@ function backupCard(){
       el("li",{text:"Tap Bring in a file and choose that file. The plans are built into the app, so they open on the computer too."}),
       el("li",{text:"When you are done on the computer, back up there and bring that file into the phone the same way."}))),
     el("p",{class:"note",text:"Bringing a file in never wipes anything: the newer copy of each asset wins, spots on the plans are kept, an asset you deleted to free space stays deleted, and a spot you took off the plan stays off."}),
-    el("p",{class:"note",text: t ? "Last backup: "+t.slice(0,16).replace("T"," ")+(n ? ". "+n+" asset(s) changed since then." : ". Everything is backed up.") : "No backup made on this phone yet."}),
+    el("p",{class:"note",text: t ? "Last backup: "+t.slice(0,16).replace("T"," ")+(n ? ". "+n+" asset(s) changed since then." : ". Everything is backed up.") : "No backup made on this device yet."}),
     b, el("button",{type:"button",class:"btn block",text:"Bring in a file (backup or from the other device)",style:"margin-top:8px",onclick:()=>inp.click()}), inp, status);
 }
 
@@ -4219,10 +4227,10 @@ function openHelp(){
       ...(whoAmI() ? [el("p",{class:"note",text:"Unlocked as "+whoAmI()+". New assets are marked as captured by "+whoAmI()+"."})] : []),
       installCard(), sharedPlanCard(), backupCard(), await bioCard(),
       el("div",{class:"opt"}, el("h3",{text:"Where your work is kept"}),
-        el("p",{text:"Assets and photos are stored on this phone only, inside this app. "+("Photos are read on this phone. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
+        el("p",{text:"Assets and photos are stored on this device only, inside this app. "+("Photos are read on this device. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
       el("div",{class:"opt"}, el("h3",{text:"Getting the data into "+TEXT.target}),
         el("ol",{class:"steps"},
-          el("li",{text:"Tap Export and save the file on this phone. It is a working copy, not the final upload file."}),
+          el("li",{text:"Tap Export and save the file on this device. It is a working copy, not the final upload file."}),
           el("li",{text:"Copy it to your PC."}),
           ...TEXT.setupSteps.map(t => el("li",{text:t})))),
       el("div",{class:"note",text:"Version "+APP_VERSION+". Updates arrive by themselves the next time the app is opened with signal. Nothing needs reinstalling."}));
@@ -4257,13 +4265,14 @@ async function loadRecords(){
   const b = $("banner");
   try { let got; try { got = await Store.list(); } catch(e) { await new Promise(r=>setTimeout(r,800)); Store.idb = null; got = await Store.list(); }
     records = got.sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt))); b.hidden = true;
+    for (const r of records) if (fillDrofus(r)) Store.put(r).catch(()=>{});   // items saved before the dRofus number was filled in for them
     // rooms saved before the plan names were known ("MD043") get the name the plan gives them ("MD043 OFFICE")
     if (PACK && PACK.lists && PACK.lists.roomnames) for (const r of records) { if (!r.roomNo) continue;
       const lab = roomLabel(r.roomNo), rn = String(r.roomName||"").trim().toUpperCase();
       if (lab && lab.toUpperCase()!==roomCode(r.roomNo) && r.roomName!==lab && (!rn || rn===String(r.roomNo).trim().toUpperCase() || rn===roomCode(r.roomNo) || rn===lab.toUpperCase())) { r.roomName = lab; Store.put(r).catch(()=>{}); } }
-    if (Store.cloudDown) { b.hidden = false; b.className = "banner"; b.replaceChildren("No connection. Only assets waiting on this phone are shown; new ones are kept here until you are back online. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
+    if (Store.cloudDown) { b.hidden = false; b.className = "banner"; b.replaceChildren("No connection. Only assets waiting on this device are shown; new ones are kept here until you are back online. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
     else doSync(false); }
-  catch(e) { b.hidden = false; b.className = "banner bad"; b.replaceChildren("Your saved assets could not be opened just now. They are still on this phone. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
+  catch(e) { b.hidden = false; b.className = "banner bad"; b.replaceChildren("Your saved assets could not be opened just now. They are still on this device. ", el("button",{type:"button",class:"btn",text:"Try again",style:"min-height:36px;margin-left:6px",onclick:()=>{ b.textContent = "Loading…"; loadRecords(); }})); }
   renderList();
 }
 let syncing = false;
@@ -4274,7 +4283,7 @@ async function doSync(say){
     const done = await Store.syncPending();
     for (const c of done) { const i = records.findIndex(r=>r.key===c.key); if (i>=0) records[i] = c; }
     if (done.length) { if ($("view-edit").hidden) renderList(); toast(done.length+(done.length===1?" asset":" assets")+" synced to your account."); }
-    else if (say) toast(Store.online() ? "Could not sync yet. Try again shortly." : "Still offline. Your assets are safe on this phone.");
+    else if (say) toast(Store.online() ? "Could not sync yet. Try again shortly." : "Still offline. Your assets are safe on this device.");
   } catch(e) {} finally { syncing = false; }
 }
 window.addEventListener("online", () => doSync(false));
@@ -4303,7 +4312,7 @@ function showBio(){ bioOk = false; $("bio-err").textContent = ""; show("bio"); }
 $("btn-bio").onclick = async () => {
   const btn = $("btn-bio"); btn.disabled = true; $("bio-err").textContent = "";
   try { if (await bioCheck()) { bioOk = true; if (!booted) await boot(); else show(cur ? "edit" : "list"); } else $("bio-err").textContent = "Not confirmed. Try again."; }
-  catch(e) { $("bio-err").textContent = e && e.name==="NotAllowedError" ? "Cancelled or not recognised. Tap the button to try again." : "This phone could not check the fingerprint. Use the access code instead."; }
+  catch(e) { $("bio-err").textContent = e && e.name==="NotAllowedError" ? "Cancelled or not recognised. Tap the button to try again." : "This device could not check the fingerprint. Use the access code instead."; }
   finally { btn.disabled = false; }
 };
 $("btn-bio-code").onclick = () => { $("lock-msg").textContent = "Type the access code to open the app. This turns the fingerprint lock off; you can turn it on again in Setup."; bioCodeMode = true; show("lock"); };
@@ -4314,16 +4323,16 @@ document.addEventListener("visibilitychange", () => {   // lock again after 5 mi
 });
 async function bioCard(){
   const card = el("div",{class:"opt"}, el("h3",{text:"Fingerprint lock"}));
-  if (!(await bioSupported())) { card.append(el("p",{text:"This phone or browser does not offer fingerprint or face unlock to apps. You can still use the app as normal."})); return card; }
+  if (!(await bioSupported())) { card.append(el("p",{text:"This device or browser does not offer fingerprint or face unlock to apps. You can still use the app as normal."})); return card; }
   const on = !!bioId();
-  card.append(el("p",{text: on ? "On. The app asks for your fingerprint (or face, or phone PIN) when it opens, and again after 5 minutes away." : "Ask for your fingerprint (or face, or phone PIN) each time the app opens. Your saved assets stay on this phone either way."}));
+  card.append(el("p",{text: on ? "On. The app asks for your fingerprint (or face, or phone PIN) when it opens, and again after 5 minutes away." : "Ask for your fingerprint (or face, or phone PIN) each time the app opens. Your saved assets stay on this device either way."}));
   const btn = el("button",{type:"button",class:"btn block"+(on?"":" primary"),text:on ? "Turn fingerprint lock off" : "Turn fingerprint lock on"});
   btn.onclick = async () => { btn.disabled = true;
     try {
       if (on) { if (await bioCheck()) { localStorage.removeItem(NS+"bio"); toast("Fingerprint lock is off."); } }
       else { await bioEnable(); bioOk = true; toast("Fingerprint lock is on."); }
       $("sheets").replaceChildren(); openHelp();
-    } catch(e) { toast(e && e.name==="NotAllowedError" ? "Cancelled. Nothing was changed." : "This phone could not set up the fingerprint lock."); btn.disabled = false; } };
+    } catch(e) { toast(e && e.name==="NotAllowedError" ? "Cancelled. Nothing was changed." : "This device could not set up the fingerprint lock."); btn.disabled = false; } };
   card.append(btn); return card;
 }
 async function boot(){
@@ -4338,13 +4347,13 @@ async function boot(){
 async function maybeBioOffer(){
   try { if (bioId() || localStorage.getItem(NS+"bioAsked") || $("sheets").children.length || !(await bioSupported())) return; localStorage.setItem(NS+"bioAsked","1"); } catch(e) { return; }
   openSheet("Open with your fingerprint?", (body, close) => {
-    body.append(el("p",{style:"margin:0",text:"Ask for your fingerprint (or face, or phone PIN) each time the app opens, and again after 5 minutes away. Your saved assets stay on this phone either way. You can change this any time in Setup."}));
+    body.append(el("p",{style:"margin:0",text:"Ask for your fingerprint (or face, or phone PIN) each time the app opens, and again after 5 minutes away. Your saved assets stay on this device either way. You can change this any time in Setup."}));
     const b = el("button",{type:"button",class:"btn primary block",text:"Turn on fingerprint lock"});
-    b.onclick = async () => { b.disabled = true; try { await bioEnable(); bioOk = true; toast("Fingerprint lock is on."); close(); } catch(e) { toast(e && e.name==="NotAllowedError" ? "Cancelled. Nothing was changed." : "This phone could not set up the fingerprint lock."); b.disabled = false; } };
+    b.onclick = async () => { b.disabled = true; try { await bioEnable(); bioOk = true; toast("Fingerprint lock is on."); close(); } catch(e) { toast(e && e.name==="NotAllowedError" ? "Cancelled. Nothing was changed." : "This device could not set up the fingerprint lock."); b.disabled = false; } };
     body.append(b, el("button",{type:"button",class:"btn block",text:"Not now",onclick:close}));
   });
 }
-const lockErr = e => { const c = e && e.code; return c==="bad" ? "That code was not accepted. Check the link you were sent." : c==="net" ? "No connection. Connect once to unlock; after that the app works offline." : "This phone could not unlock the app. Update the browser and try again."; };
+const lockErr = e => { const c = e && e.code; return c==="bad" ? "That code was not accepted. Check the link you were sent." : c==="net" ? "No connection. Connect once to unlock; after that the app works offline." : "This device could not unlock the app. Update the browser and try again."; };
 // Unlock from a QR code: a picture of it (screenshot, saved image) or the camera
 const unlockWith = text => { $("lock-code").value = text; $("btn-unlock").click(); };
 const codeFromQr = t => { const m = /code=([^&\s]+)/.exec(t||""); return m ? decodeURIComponent(m[1]) : (/^[A-Z0-9]{5}(-?[A-Z0-9]{5}){4}$/i.test((t||"").trim()) ? t.trim() : ""); };
@@ -4409,7 +4418,7 @@ $("btn-unlock").onclick = async () => {
   if (!PACK) return show("lock");
   if (bioId() && !hc) return showBio();
   await boot();
-  if (hc) toast("Unlocked. The lists are now on this phone.");
+  if (hc) toast("Unlocked. The lists are now on this device.");
 })();
 </script>
 </body>
