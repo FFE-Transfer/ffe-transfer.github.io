@@ -1841,13 +1841,14 @@ function renderMap(form){
       const msg = el("div",{class:"note",style:"margin:6px 0"}), list = el("div",{class:"rpal",style:"max-height:55vh;overflow:auto"});
       const row = (o, why) => { const art = el("span",{class:"rart"}); art.innerHTML = artFor(o.n);
         return el("button",{type:"button",class:"radd",style:"width:100%",onclick:()=>place(o)}, art,
-          el("span",{class:"rname"}, el("span",{text:o.n}), el("small",{style:"display:block;opacity:.7;font-weight:500",text:o.c+(why ? " · "+why : "")}), o.extra ? el("span",{class:"chip bad",style:"font-size:12px",text:"Not in ICS 1.11"}) : ""),
+          el("span",{class:"rname"}, el("span",{text:o.n}), el("small",{style:"display:block;opacity:.7;font-weight:500",text:o.c+(why ? " · "+why : "")}, o.extra ? el("span",{class:"chip bad",style:"font-size:12px;margin-left:6px;vertical-align:middle",text:"Not in ICS 1.11"}) : "")),
           el("span",{class:"rplus",text:"+"})); };
       const head = t => el("div",{class:"cap",style:"margin:10px 0 4px;font-weight:700",text:t});
       const draw2 = () => { const t = q.value.trim().toLowerCase(), words = t.split(/\s+/).filter(Boolean); list.replaceChildren();
         if (!words.length) { if (recItems.length) { list.append(head("Suggested for this room")); recItems.forEach(o => list.append(row(o, rec.get(o.c)))); }
           list.append(el("div",{class:"note",style:"margin-top:8px",text:"Type to search all "+(PACK.lists.ics||[]).length+" ICS 1.11 items."})); return; }
-        const hit = (txt, w) => (SYN[w] || [w]).some(v => txt.includes(v)) || Object.entries(SYN).some(([k, vs]) => w.length>2 && k.startsWith(w) && vs.some(v => txt.includes(v)));
+        const wd = (txt, v) => new RegExp("\\b"+v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(s|es)?\\b").test(txt);   // whole words: "desk" is not "desktop"
+        const hit = (txt, w) => txt.includes(w) || (SYN[w] || []).some(v => wd(txt, v)) || Object.entries(SYN).some(([k, vs]) => w.length>2 && k.startsWith(w) && vs.some(v => wd(txt, v)));
         const all = [...(PACK.lists.ics||[]), ...[...EXTRA.values()]].filter(o => !NOT_TX.has(o.c) && words.every(w => hit((o.n+" "+o.c).toLowerCase(), w)));
         const uniq = [...new Map(all.map(o => [o.c, o])).values()].map(o => [score(o), o]).sort((a,b) => b[0]-a[0] || String(a[1].n).localeCompare(String(b[1].n)));
         const top = uniq.filter(([s]) => s>0), rest = uniq.filter(([s]) => s===0);
@@ -2048,7 +2049,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1010";
+const PACK_VERSION = "2026-12-08-1154";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3024,7 +3025,9 @@ function readOnline(){ return readDevice(); }
 function openSheet(title, build, onClose){
   const body = el("div",{class:"body"});
   const close = () => { if (!scrim.isConnected) return; scrim.remove(); if (onClose) onClose(); };
-  const scrim = el("div",{class:"scrim",onclick:e=>{ if (e.target===scrim) close(); }},
+  // closes only when the press both starts and ends on the dark area (not when dragging a scrollbar or selecting text inside)
+  let downOut = false;
+  const scrim = el("div",{class:"scrim",onpointerdown:e=>{ downOut = e.target===scrim; },onclick:e=>{ if (e.target===scrim && downOut) close(); downOut = false; }},
     el("div",{class:"sheet",role:"dialog","aria-modal":"true","aria-label":title}, el("header",{}, el("h2",{text:title}), el("button",{type:"button",class:"x","aria-label":"Close",text:"×",onclick:close})), body));
   $("sheets").append(scrim); build(body, close); fitSheets(); return close;
 }
