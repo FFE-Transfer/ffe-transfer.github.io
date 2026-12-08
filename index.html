@@ -1460,7 +1460,7 @@ function openBatch(){
     pf.onchange = () => { const L = [...pf.files].map(f => ({file:f, path:f.name})); pf.value = ""; run(L); };
     const run = async entries => { if (!entries.length) return; pick.disabled = pickDir.disabled = true; out.replaceChildren();
       try {
-        const rooms = new Map(), noRoom = []; let lastRoom = "", guessed = 0, fromZip = 0, skipped = 0;
+        const rooms = new Map(), noRoom = [], markedOn = new Set(); let lastRoom = "", guessed = 0, fromZip = 0, skipped = 0;
         const fs = [], isImg = n => /\.(jpe?g|png|webp)$/i.test(n);
         const add = (file, path) => { if (/(^|\/)(__MACOSX|\.)/.test(path)) return; if (!isImg(path)) { if (/\.(heic|heif)$/i.test(path)) skipped++; return; }
           const parts = path.split("/").slice(0,-1).reverse(); let c = ""; for (const pt of parts) { const cc = roomCode(pt); if (cc && (!MAPS || MAPS.rooms[cc])) { c = cc; break; } }   // the nearest folder named with a room
@@ -1478,13 +1478,13 @@ function openBatch(){
               if (isImg(n)) add(new File([e.extraction], n.split("/").pop(), {type: /png$/i.test(n) ? "image/png" : "image/jpeg"}), n); else add(null, n); } continue; }
           add(f, path); }
         for (let i=0;i<fs.length;i++) { msg.textContent = "Reading the room number on photo "+(i+1)+" of "+fs.length+"…";
-          let c = ""; try { c = await roomOnPhoto(fs[i]); } catch(e) {}
+          let c = ""; try { c = await roomOnPhoto(fs[i]); } catch(e) {} if (c) markedOn.add(fs[i]);
           if (!c && lastRoom) { c = lastRoom; guessed++; } if (!c) { noRoom.push(fs[i]); continue; } lastRoom = c; (rooms.get(c) || rooms.set(c, []).get(c)).push(fs[i]); }
         const plan = []; let k = 0;
         for (const [c, files] of rooms) { k++; const type = roomTypeFor(roomNameOf(c));
           const res = await photosToItems(files, t => msg.textContent = roomLabel(c)+" ("+k+" of "+rooms.size+"): "+t, new Set(type ? type.items : []));
           const counts = new Map(); for (const [code, n] of res.items) if (icsByCode(code) && !NOT_TX.has(code)) counts.set(code, n);
-          plan.push({c, files, counts, res, tops: res.tops || []}); }
+          plan.push({c, files, counts, res, tops: res.tops || [], marked: files.map(f => markedOn.has(f))}); }
         msg.textContent = "Found "+rooms.size+" room"+(rooms.size!==1?"s":"")+" in "+(fs.length+fromZip)+" photos."+(fromZip ? " "+fromZip+" took their room from their folder name." : "")+(skipped ? " "+skipped+" HEIC photo"+(skipped>1?"s were":" was")+" left out: save them as JPEG first." : "")+(guessed ? " "+guessed+" photo"+(guessed>1?"s":"")+" had no room number and went with the photo before." : "")+(noRoom.length ? " "+noRoom.length+" photo"+(noRoom.length>1?"s":"")+" at the start had no room number and were left out." : "");
         const ticks = new Map();
         for (const p of plan) { const n = [...p.counts.values()].reduce((a,b)=>a+b,0), cb = el("input",{type:"checkbox",checked:n>0,style:"width:24px;height:24px"}); ticks.set(p.c, cb);
@@ -1499,7 +1499,7 @@ function openBatch(){
             for (let i=0;i<p.files.length;i++) { const top = p.tops[i]; let pool = recs.filter(r => (r.icsCode||r.drawnCode)===top);   // each photo goes with the item it shows most,
               if (!pool.length) pool = recs.filter(r => !(r.photos||[]).length).slice(0,1); if (!pool.length) pool = recs.slice(0,1); if (!pool.length) continue;   // or else with an item that has none yet
               const n = used.get(top)||0; used.set(top, n+1); const r = pool[n % pool.length];
-              try { const ph = await Store.addPhoto(await shrink(p.files[i])); (r.photos = r.photos||[]).push(ph); } catch(e) {} }
+              try { const ph = await Store.addPhoto(await shrink(p.files[i])); ph.at = await photoTime(p.files[i]); if (p.marked && p.marked[i]) ph.marked = 1; (r.photos = r.photos||[]).push(ph); } catch(e) {} }
             for (const r of recs) { r.draft = 1; r.updatedAt = new Date().toISOString(); await Store.put(r).catch(()=>{}); } }
           close(); renderList(); show("list"); toast(total+" draft item"+(total!==1?"s":"")+" made in "+rms+" room"+(rms!==1?"s":"")+". Open each one to check and finish it."); }});
         out.append(make);
@@ -2036,7 +2036,7 @@ function renderMap(form){
   function itemPhoto(t){
     const f = el("input",{type:"file",accept:"image/*",capture:"environment",multiple:true,hidden:true}); document.body.append(f);
     f.onchange = async () => { const fs = [...f.files]; f.remove(); if (!fs.length) return; let n = 0;
-      for (const file of fs) { try { const p = await Store.addPhoto(await shrink(file));
+      for (const file of fs) { try { const p = await Store.addPhoto(await shrink(file)); p.at = await photoTime(file);
         if (t.kind==="cur") { cur.photos.push(p); curAdded.push(p); } else { (t.r.photos = t.r.photos || []).push(p); } n++; } catch(e) {} }
       if (t.kind==="cur") changed(n+" photo"+(n>1?"s":"")+" added."); else { t.r.updatedAt = new Date().toISOString(); await Store.put(t.r).catch(() => toast("Could not save the photo. Try again.")); renderList(); }
       status.textContent = n+" photo"+(n>1?"s":"")+" added to "+String((t.kind==="rec" ? t.r : cur).icsName || "the item").split(",")[0]+"."; showSel(); };
@@ -2317,7 +2317,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1325";
+const PACK_VERSION = "2026-12-08-1329";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2904,12 +2904,39 @@ function openZoom(p, i){
     const u = await Store.photoUrl(p); if (u) im.src = u;
   });
 }
+// the room (number and name) and the date and time, top left on the exported photo, unless the room is already written on it
+const auDateTime = iso => { const d = new Date(iso); if (isNaN(d)) return ""; const z = n => String(n).padStart(2,"0"); return z(d.getDate())+"/"+z(d.getMonth()+1)+"/"+d.getFullYear()+" "+z(d.getHours())+":"+z(d.getMinutes()); };
+async function stampPhoto(blob, r, ph, onStep){
+  const rc = roomCode(r.roomNo); if (!rc) return blob;
+  try {
+    if (ph.marked===undefined) { onStep && onStep("checking for a room number on it…"); const f = new File([blob], "p.jpg", {type:"image/jpeg"}); ph.marked = (await roomOnPhoto(f)) ? 1 : 0; }
+    if (ph.marked) return blob;
+    const img = await createImageBitmap(blob), W = img.width, H = img.height, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const g = cv.getContext("2d"); g.drawImage(img, 0, 0); img.close && img.close();
+    const l1 = roomLabel(rc), l2 = auDateTime(ph.at || r.createdAt || r.updatedAt), fs = Math.max(18, Math.round(Math.min(W, H)*0.045)), pad = Math.round(fs*0.5);
+    g.font = "700 "+fs+"px system-ui, Arial, sans-serif"; const w1 = g.measureText(l1).width; g.font = "500 "+Math.round(fs*0.8)+"px system-ui, Arial, sans-serif"; const w2 = g.measureText(l2).width;
+    g.fillStyle = "rgba(0,0,0,0.62)"; g.fillRect(0, 0, Math.max(w1, w2)+pad*2, fs*2+pad*2.2);
+    g.fillStyle = "#fff"; g.textBaseline = "top"; g.font = "700 "+fs+"px system-ui, Arial, sans-serif"; g.fillText(l1, pad, pad);
+    g.font = "500 "+Math.round(fs*0.8)+"px system-ui, Arial, sans-serif"; g.fillText(l2, pad, pad+fs*1.15);
+    return await new Promise(res => cv.toBlob(b => res(b || blob), "image/jpeg", 0.9));
+  } catch(e) { return blob; } }
+async function photoTime(file){
+  try { const b = new DataView(await file.slice(0, 131072).arrayBuffer()); if (b.getUint16(0)!==0xFFD8) throw 0; let o = 2;
+    while (o < b.byteLength-4) { const mk = b.getUint16(o), len = b.getUint16(o+2);
+      if (mk===0xFFE1 && b.getUint32(o+4)===0x45786966) { const t = o+10, le = b.getUint16(t)===0x4949, u16 = x => b.getUint16(x, le), u32 = x => b.getUint32(x, le);
+        const str = (off, n) => { let r = ""; for (let i=0;i<n-1;i++) r += String.fromCharCode(b.getUint8(t+off+i)); return r; };
+        const scan = ifd => { const n = u16(t+ifd); let sub = 0, dt = "";
+          for (let i=0;i<n;i++) { const e = t+ifd+2+i*12, tag = u16(e); if (tag===0x8769) sub = u32(e+8); if (tag===0x9003 || (tag===0x0132 && !dt)) dt = str(u32(e+8), 20); } return {sub, dt}; };
+        const a = scan(u32(t+4)); const c = a.sub ? scan(a.sub) : {dt:""}; const dt = c.dt || a.dt;
+        const m = dt.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/); if (m) return new Date(+m[1], m[2]-1, +m[3], +m[4], +m[5]).toISOString(); break; }
+      o += 2 + len; } } catch(e) {}
+  return file.lastModified ? new Date(file.lastModified).toISOString() : new Date().toISOString(); }
 async function addFiles(fileList){
   const files = [...fileList].filter(f=>f.type.startsWith("image/")||!f.type); if (!files.length) return;
   setAi({busy:true,msg:"Saving photo…"});
   const added = [];
   for (const f of files) {
-    try { const b = await shrink(f); const p = await Store.addPhoto(b); cur.photos.push(p); curAdded.push(p); added.push(p); dirty = true; saveDraft(); }
+    try { const b = await shrink(f); const p = await Store.addPhoto(b); p.at = await photoTime(f); cur.photos.push(p); curAdded.push(p); added.push(p); dirty = true; saveDraft(); }
     catch(e) { toast("That file could not be read as a photo."); }
   }
   renderPhotos();
@@ -3576,7 +3603,8 @@ async function doExport(kind, btn, status){
       const zip = new JSZip(); for (const t of used) zip.file(top+xlsxName(t), buildWorkbook(t, true));
       const total = records.filter(isMine).reduce((n,r)=>n+(r.photos||[]).length,0); let done = 0;
       for (let i=0;i<records.length;i++) { if (!isMine(records[i])) continue; const names = photoNames(records[i],i);
-        for (let n=0;n<names.length;n++) { status.textContent = "Collecting photo "+(++done)+" of "+total+"…"; const b = await Store.photoBlob(records[i].photos[n]); if (b) zip.file(top+names[n], b); else lost++; } }
+        for (let n=0;n<names.length;n++) { status.textContent = "Collecting photo "+(++done)+" of "+total+"…"; const ph = records[i].photos[n], b = await Store.photoBlob(ph);
+          if (b) zip.file(top+names[n], await stampPhoto(b, records[i], ph, t => status.textContent = "Photo "+done+" of "+total+": "+t)); else lost++; } }
       status.textContent = "Drawing the AFM plans…"; try { for (const f of await planPdfs()) zip.file(top+"AFM plans/"+f.name, f.bytes); } catch(e) {}
       status.textContent = "Packing…";
       blob = await zip.generateAsync({type:"blob",compression:"STORE",mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - with photos - NOT the upload file.zip";
