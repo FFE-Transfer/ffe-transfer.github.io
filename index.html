@@ -1737,12 +1737,11 @@ function renderMap(form){
     el("button",{type:"button",class:"mtool",onclick:async()=>{
       const rm = cur.roomNo || "", same = records.filter(r => r.key!==cur.key && rm && r.roomNo===rm && hasMarks(r) && r.loc.p===mv.p), mine = hasMarks(cur);
       if (!mine && !same.length) return toast("Nothing to clear on this plan.");
-      const v = await clearSheet(mine ? String(cur.icsName || cur.name || "this item").split(",")[0] : "", same.length + (mine ? 1 : 0), rm);
-      if (!v) return;
-      if (v==="all") await deleteAssets(same.map(r => r.key));
-      if (mine && !mv.roomOnly && v==="one") { await deleteCur(); return; }
-      if (mine) cur.loc = {p:mv.p, m:[], off:true};
-      changed(v==="all" ? "All items in "+roomLabel(rm)+" deleted." : "Deleted."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
+      const n = same.length + (mine && !mv.roomOnly ? 1 : 0); if (!n) return toast("Nothing to clear on this plan.");
+      const how = await planDeleteSheet("everything in "+roomLabel(rm), n); if (!how) return;
+      if (how==="spot") { for (const r of same) await offPlan(r.key); } else await deleteAssets(same.map(r => r.key));
+      if (mine && !mv.roomOnly) { if (how==="all") { await deleteCurNow(); return; } cur.loc = {p:mv.p, m:[], off:true}; }
+      renderList(); changed(how==="spot" ? "Plan spots in "+roomLabel(rm)+" deleted. The entries are still in your list." : "Everything in "+roomLabel(rm)+" deleted."); }}, ico('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'), el("span",{text:"Clear"})),
     el("button",{type:"button",class:"mtool mtadd",onclick:()=>addItemSheet()}, ico('<path d="M12 5v14M5 12h14"/>'), el("span",{text:"Add item"})),
     el("button",{type:"button",class:"mtool mtphoto",onclick:()=>photosSheet()}, ico('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'), el("span",{text:"Photos"})),
     full);
@@ -1909,8 +1908,7 @@ function renderMap(form){
     if (mv.multi && mv.multi.size>1) {   // several selected: move them together by dragging any one
       const ts = [...mv.multi].map(entOf).filter(t => t && t.pin);
       const turnAll = el("button",{type:"button",class:"mtool",onclick:()=>{ for (const t of ts) { t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); } draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn all"}));
-      const remAll = el("button",{type:"button",class:"mtool",onclick:async()=>{
-        if (!await confirmSheet("Delete "+ts.length+" items?", "They come off the plan and out of your asset list, with their photos.", "Delete "+ts.length, true)) return;
+      const remAll = el("button",{type:"button",class:"mtool",onclick:async()=>{ await deleteSelected(); return;
         await deleteAssets(ts.filter(t => t.kind==="rec").map(t => t.key)); await arcRemove(ts.filter(t => t.kind==="arc").map(t => t.key));
         const withCur = ts.some(t => t.kind==="cur" && !mv.roomOnly); mv.multi = null; mv.sel = null; status.textContent = ts.length+" items deleted.";
         if (withCur) { cur.loc = {p:mv.p, m:[], off:true}; changed("Deleted. The asset you have open was only taken off the plan: delete it from its own screen if you want it gone."); } mv.multi = null; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Delete all"}));
@@ -1921,10 +1919,7 @@ function renderMap(form){
     const t = mv.sel && entOf(mv.sel); if (!t || !t.pin) { mv.sel = null; selBar.hidden = true; return; }
     const x = t.kind==="cur" ? arcEntry(cur) : t.kind==="rec" ? arcEntry(t.r) : t.a, art = el("span",{class:"rart"}); art.innerHTML = artFor(x.icsName || x.name);
     const turn = el("button",{type:"button",class:"mtool",onclick:()=>{ t.pin.r = (((t.pin.r||0)+90)%360); saveEnt(t); draw(); }}, el("span",{text:"↻"}), el("span",{text:"Turn"}));
-    const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ if (t.kind==="cur") { if (mv.roomOnly) return; await deleteCur(); return; }
-      const nm = String((t.kind==="rec" ? t.r : t.a).icsName || "This item").split(",")[0];
-      if (!await confirmSheet("Delete "+nm+"?", "It comes off the plan and out of your asset list, with its photos.", "Delete", true)) return;
-      if (t.kind==="rec") await deleteAssets([t.key]); else await arcRemove([t.key]); status.textContent = nm+" deleted."; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Delete"}));
+    const rem = el("button",{type:"button",class:"mtool",onclick:async()=>{ await deleteSelected(); return; mv.sel = null; showSel(); draw(); }}, el("span",{text:"✕"}), el("span",{text:"Delete"}));
     const open = t.kind==="rec" ? el("button",{type:"button",class:"mtool",onclick:()=>{ ROOM_CTX = roomCode(t.r.roomNo) || ""; document.body.classList.remove("mapfull"); openFromList(t.r); }}, el("span",{text:"›"}), el("span",{text:"Open"})) : null;
     const pic = (t.kind==="rec" || (t.kind==="cur" && !mv.roomOnly)) ? el("button",{type:"button",class:"mtool",onclick:()=>itemPhoto(t)}, el("span",{text:"📷"}), el("span",{text:"Photo"+((t.kind==="rec" ? t.r : cur).photos && (t.kind==="rec" ? t.r : cur).photos.length ? " ("+(t.kind==="rec" ? t.r : cur).photos.length+")" : "")})) : null;
     const dup = (t.kind==="rec" || (t.kind==="cur" && !mv.roomOnly)) ? el("button",{type:"button",class:"mtool",onclick:()=>duplicate([t])}, el("span",{text:"⧉"}), el("span",{text:"Duplicate"})) : null;
@@ -2020,12 +2015,13 @@ function renderMap(form){
     renderList(); if (made.length) { mv.multi = made.length>1 ? new Set(made) : null; mv.sel = made[made.length-1]; }
     status.textContent = made.length ? made.length+" cop"+(made.length>1?"ies":"y")+" added next to the original. Drag "+(made.length>1?"them":"it")+" into place." : "Nothing to copy."; showSel(); draw(); }
   const selected = () => (mv.multi && mv.multi.size>1 ? [...mv.multi] : mv.sel ? [mv.sel] : []).map(entOf).filter(t => t && t.pin);
-  async function deleteSelected(){ const ts = selected(); if (!ts.length) return;
-    if (ts.length===1 && ts[0].kind==="cur") { if (!mv.roomOnly) await deleteCur(); return; }
-    const nm = ts.length===1 ? String((ts[0].kind==="rec" ? ts[0].r : ts[0].a || {}).icsName || "this item").split(",")[0] : ts.length+" items";
-    if (!await confirmSheet("Delete "+nm+"?", (ts.length>1 ? "They come" : "It comes")+" off the plan and out of your asset list, with "+(ts.length>1?"their":"its")+" photos.", "Delete", true)) return;
-    await deleteAssets(ts.filter(t => t.kind==="rec").map(t => t.key)); await arcRemove(ts.filter(t => t.kind==="arc").map(t => t.key));
-    mv.multi = null; mv.sel = null; status.textContent = nm+" deleted."; showSel(); draw(); }
+  async function deleteSelected(){ const ts = selected().filter(t => !(t.kind==="cur" && mv.roomOnly)); if (!ts.length) return;
+    const one = ts.length===1, nm = one ? String((ts[0].kind==="rec" ? ts[0].r : ts[0].kind==="cur" ? cur : ts[0].a || {}).icsName || "this item").split(",")[0] : ts.length+" items";
+    const how = await planDeleteSheet(nm, ts.length); if (!how) return;
+    const recs = ts.filter(t => t.kind==="rec").map(t => t.key), arcs = ts.filter(t => t.kind==="arc").map(t => t.key), withCur = ts.some(t => t.kind==="cur");
+    if (how==="spot") { for (const k of recs) await offPlan(k); await arcRemove(arcs); if (withCur) { cur.loc = {p:mv.p, m:[], off:true}; changed(); } }
+    else { await deleteAssets(recs); await arcRemove(arcs); if (withCur) { await deleteCurNow(); return; } }
+    mv.multi = null; mv.sel = null; status.textContent = how==="spot" ? nm+": plan spot"+(one?"":"s")+" deleted. Still in your list." : nm+" deleted."; renderList(); showSel(); draw(); }
   MAPKEYS = e => { if (!cv.isConnected) { MAPKEYS = null; return; } const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (c && k==="c" && selected().length) { MAPCLIP = selected().map(t => t.key); status.textContent = MAPCLIP.length+" copied. Press Ctrl+V to add "+(MAPCLIP.length>1?"copies":"a copy")+"."; e.preventDefault(); }
     else if (c && k==="v" && MAPCLIP.length) { e.preventDefault(); duplicate(MAPCLIP.map(entOf).filter(Boolean)); }
@@ -2317,7 +2313,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1329";
+const PACK_VERSION = "2026-12-08-1348";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3399,6 +3395,19 @@ function askLength(now){
         inp, el("div",{class:"row2",style:"margin-top:12px"}, el("button",{type:"button",class:"btn",text:"Cancel",onclick:()=>{ done = true; c(); res(0); }}), el("button",{type:"button",class:"btn primary",text:"Save scale",onclick:ok})));
       setTimeout(() => inp.focus(), 200); });
     const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(0); } }); obs.observe($("sheets"),{childList:true}); }); }
+// deleting on the plan: the spot only (the entry stays in the list), or the spot and the entry
+function planDeleteSheet(name, n){
+  return new Promise(res => { let done = false; const pick = (v, c) => { done = true; c(); res(v); };
+    openSheet(n>1 ? "Delete "+n+" items on the plan?" : "Delete "+name+" on the plan?", (body, c) => body.append(
+      el("button",{type:"button",class:"btn block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("spot", c)}, el("b",{text:"Delete the plan spot"+(n>1?"s":"")}), el("div",{class:"note",text:(n>1?"They come":"It comes")+" off the plan. The entr"+(n>1?"ies stay":"y stays")+" in your list."})),
+      el("button",{type:"button",class:"btn danger block",style:"text-align:left;margin-bottom:10px",onclick:()=>pick("all", c)}, el("b",{text:"Delete the plan spot"+(n>1?"s":"")+" and the entr"+(n>1?"ies":"y")}), el("div",{class:"note",style:"color:inherit",text:"Off the plan and out of your list, with "+(n>1?"their":"its")+" photos."})),
+      el("button",{type:"button",class:"btn block",text:"Cancel",onclick:()=>pick(null, c)})));
+    const obs = new MutationObserver(()=>{ if (!done && !$("sheets").children.length) { obs.disconnect(); res(null); } }); obs.observe($("sheets"),{childList:true});
+  });
+}
+// the open asset: delete it (and its spot) without asking again
+async function deleteCurNow(){ await arcRemove([cur.key]); await goneAdd("assets", [cur.key]); try { await Store.del(cur.key); } catch(e) { return toast("Could not delete just now. Try again."); }
+  (cur.photos||[]).concat(cur._removed||[]).forEach(p=>Store.delPhoto(p)); records = records.filter(r=>r.key!==cur.key); cur = null; dirty = false; clearDraft(); document.body.classList.remove("mapfull"); renderList(); show("list"); toast("Asset deleted."); }
 function clearSheet(one, n, room){   // Clear on the plan: just the item being edited, or every item in its room
   return new Promise(res => { let done = false; const pick = (v, c) => { done = true; c(); res(v); };
     openSheet("Delete from the plan", (body, c) => { body.append(el("p",{text:"Deleted items come off the plan and out of your asset list, with their photos.",style:"margin:0 0 10px"}),
