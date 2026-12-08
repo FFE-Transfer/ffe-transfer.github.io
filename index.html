@@ -683,7 +683,8 @@ function defsFor(id){
     steps.push({id:restSt.id, t:restSt.t, h:restSt.h, sub:restSt.sub, groups}); }
   const shown = steps.filter(st => st.id==="photo" || st.map || (st.f ? st.f.length || st.box : st.groups.length));
   if (!shown.some(st=>st.id==="photo")) shown.unshift({id:"photo",t:"Photo"});
-  return defCache[tpl.id] = {tpl, F:Fm, steps:shown, req:Object.keys(Fm).filter(k=>Fm[k].req)};
+  for (const k of Object.keys(Fm)) if (Fm[k] && typeof Fm[k]==="object") Fm[k].req = k==="name" || (!!Fm[k].opts && Fm[k].opts.length>7 && Fm[k].opts.every(o => /^\d{1,2}$/.test(o)));   // compulsory: the name and the 0-10 transfer scores only
+  return defCache[tpl.id] = {tpl, F:Fm, steps:shown, req:Object.keys(Fm).filter(k=>Fm[k] && Fm[k].req)};
 }
 /* Durations: typed any way ("10 years", "ten yrs", "6 months", "1.5 years"), saved for AFM as 10y0M0w0d0h0m0s */
 const NUMW = {zero:0,a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,hundred:100,half:0.5};
@@ -2618,7 +2619,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0905";
+const PACK_VERSION = "2026-12-09-0914";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2828,8 +2829,9 @@ async function restoreDraft(){
   return true;
 }
 
-const MUST = ["roomNo"];   // the space is always needed; make, model, serial and asset ID never are
-const missing = r => { const d = defsOf(r); return [...new Set([...d.req, ...MUST.filter(k => d.F[k])])].filter(k => !["make","model","serial","id","modelName","barcode"].includes(k)).filter(k => !String(r[k]||"").trim()); };
+// compulsory: the asset name and every transfer criterion scored 0-10. Nothing else (room, make, model, serial, ID…) is ever flagged as missing.
+const isScore = f => !!(f && f.opts && f.opts.length>7 && f.opts.every(o => /^\d{1,2}$/.test(o)));
+const missing = r => { const d = defsOf(r); return ["name", ...Object.keys(d.F).filter(k => isScore(d.F[k]))].filter((k, i, a) => d.F[k] && a.indexOf(k)===i).filter(k => !String(r[k]??"").trim()); };
 const OPTIONAL_QUIET = new Set(["id","make","model","serial","modelName","barcode"]);   // never nag about these
 const toAdd = r => { const Fr = defsOf(r).F; return RECOMMENDED.filter(k => !OPTIONAL_QUIET.has(k) && Fr[k] && !String(r[k]??"").trim()); };
 const short = (r, k) => defsOf(r).F[k].label.replace(/ \(.*\)$/,"").replace(/\?$/,"");
