@@ -1917,13 +1917,14 @@ function renderMap(form){
     { const rm = mv.sel ? roomOfKey(mv.sel) : (cur && cur.roomNo), b = BOUNDS[rm];   // outline of the room being worked on
       if (b && b.p===mv.p) { ctx.save(); ctx.beginPath(); b.pts.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.closePath();
         ctx.fillStyle = "rgba(43,111,214,.07)"; ctx.fill(); ctx.setLineDash([8,5]); ctx.lineWidth = 2.5; ctx.strokeStyle = "#2b6fd6"; ctx.stroke(); ctx.restore(); }
-      if (mv.whole) { const tag = (c, col) => { const sp = roomSpot(c); if (!sp || sp.p!==mv.p) return; const t = roomLabel(c), sx = mv.tx+sp.x*W()*mv.k, sy = mv.ty+sp.y*H()*mv.k;
+      if (mv.whole) { const tag = (c, col) => { const at = mv.hoverAt; if (!at) return; const t = roomLabel(c); ctx.save(); ctx.font = "700 16px system-ui, Arial, sans-serif"; const tw = ctx.measureText(t).width+18; ctx.restore();
+          const sx = Math.min(at[0]+18+tw/2, cw-tw/2-4), sy = Math.max(at[1]-26, 18);   // beside the pointer, so it never covers the room
           ctx.save(); ctx.font = "700 16px system-ui, Arial, sans-serif"; const w = ctx.measureText(t).width+18; ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(sx-w/2, sy-15, w, 30, 15) : ctx.rect(sx-w/2, sy-15, w, 30); ctx.fill();
           ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(t, sx, sy+1); ctx.restore(); };
         const hb = mv.hover && mv.hover!==rm ? BOUNDS[mv.hover] : null;
         if (hb && hb.p===mv.p) { ctx.save(); ctx.beginPath(); hb.pts.forEach(([x,y],i) => { const sx = mv.tx+x*W()*mv.k, sy = mv.ty+y*H()*mv.k; i ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy); }); ctx.closePath();
           ctx.fillStyle = "rgba(224,123,0,.10)"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#e07b00"; ctx.stroke(); ctx.restore(); }
-        if (rm && !mv.sel) tag(rm, "#2b6fd6"); if (mv.hover && mv.hover!==rm) tag(mv.hover, "#c46a00"); } }
+        if (mv.hover && mv.hover!==rm) tag(mv.hover, "#c46a00"); } }
     drawGroups(all);
     if (hasMarks(cur) && cur.loc.p===mv.p) { marks({m:cur.loc.m.filter(m => m.t==="path")}, "#e0383e", 1, "", true, "");
       const c = locCentre(cur.loc); if (c && cur.loc.m.some(m => m.t==="pin")) symbol(arcEntry(cur), "#e0383e", 1, mv.tx+c[0]*W()*mv.k, mv.ty+c[1]*H()*mv.k, 19, true); }
@@ -2054,7 +2055,7 @@ function renderMap(form){
     draw(); });
   // whole plan, with a mouse: the room under the pointer is outlined; click to work in it
   cv.addEventListener("pointermove", e => { if (!mv.whole || pts.size || e.pointerType!=="mouse") return; const [x, y] = toWorld(e.offsetX, e.offsetY), rc = roomAtPt(mv.p, x, y);
-    if (rc!==mv.hover) { mv.hover = rc; cv.style.cursor = rc ? "pointer" : ""; draw(); } });
+    mv.hoverAt = [e.offsetX, e.offsetY]; if (rc!==mv.hover) cv.style.cursor = rc ? "pointer" : ""; mv.hover = rc; if (rc) draw(); });
   cv.addEventListener("pointerleave", () => { if (mv.hover) { mv.hover = ""; draw(); } });
   cv.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (g.twist && pts.size>=2) { const [a,b] = [...pts.values()]; let deg = g.r0 + (Math.atan2(b[1]-a[1], b[0]-a[0]) - g.a0)*180/Math.PI; deg = ((deg%360)+360)%360;
@@ -2430,7 +2431,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1553";
+const PACK_VERSION = "2026-12-08-1557";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
