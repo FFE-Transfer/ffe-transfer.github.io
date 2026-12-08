@@ -227,7 +227,7 @@ html{scroll-behavior:smooth}
 .mapopen{margin:6px 0 10px}
 .dropzone{margin-top:10px;padding:22px 14px;border:2px dashed var(--line);border-radius:14px;text-align:center;opacity:.85} .dropzone.over{border-color:var(--accent);background:var(--accent-soft)}
 .roomhead{display:flex;align-items:center;gap:10px;margin:14px 2px 6px;padding:8px 10px;border-left:4px solid var(--accent);background:var(--accent-soft);border-radius:10px}
-.roomhead b{font:700 18px var(--display);flex:1} .roomhead span{opacity:.75;font-size:15px} .roomhead .btn{min-height:40px;padding:4px 12px}
+.roomhead{cursor:pointer;user-select:none} .roomhead .chev{font-size:16px;width:16px;opacity:.8} .roomhead b{font:700 18px var(--display);flex:1} .roomhead span{opacity:.75;font-size:15px} .roomhead .btn{min-height:40px;padding:4px 12px}
 .thumb.art{display:flex;align-items:center;justify-content:center;padding:8px} .thumb.art svg{width:100%;height:100%;opacity:.85}
 .sheet .rpal .radd{flex:0 0 auto;height:auto;min-height:58px;padding-top:8px;padding-bottom:8px;align-items:center} .sheet .rpal .rname{white-space:normal;line-height:1.25}
 .updbar{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:200;display:flex;gap:10px;align-items:center;background:#0f3b33;color:#fff;padding:12px 14px;border-radius:14px;font-size:17px;box-shadow:0 6px 22px rgba(0,0,0,.3)} .updbar span{flex:1} .updbar .btn{min-height:48px}
@@ -1787,7 +1787,7 @@ function renderMap(form){
     fbar.after(el("div",{class:"mapffind"}, fr, el("button",{type:"button",class:"btn",onclick:go,text:"Go to room"}))); }
   if (mv.arrange) { status.textContent = mv.roomOnly ? roomLabel(mv.arrangeRoom)+": "+(mv.arrange.size ? mv.arrange.size+" item"+(mv.arrange.size>1?"s":"")+" here. " : "")+"Add item or Photos to add more. Drag items to where they are."
       : "These are the items you added to "+roomLabel(mv.arrangeRoom)+". Drag each one to where it is. Zoom in with two fingers if they are close.";
-    const donePlacing = () => { if (mv.roomOnly) { leaveRoomPlan(); return; } document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
+    const donePlacing = () => { if (mv.roomOnly) { const rc = mv.arrangeRoom; leaveRoomPlan(); if (records.some(r => r.draft && roomCode(r.roomNo)===rc)) finishRoom(rc); return; } document.body.classList.remove("mapfull"); if (dirty) saveCur(); else { cur = null; clearDraft(); renderList(); show("list"); } toast("Now tap each item in the list to add its photo and details."); };
     const fd = fbar.querySelector(".mapfdone"); if (fd) { fd.textContent = mv.roomOnly ? "Done" : "Done placing"; fd.onclick = donePlacing; }
     panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:donePlacing}, "Done placing: show the room list")); }
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
@@ -2330,7 +2330,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1426";
+const PACK_VERSION = "2026-12-08-1435";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2498,6 +2498,7 @@ const Store = {
 let specExact = false;
 let aiWhy = {};
 let ROOM_CTX = "";
+const FOLDED = new Set((() => { try { return JSON.parse(localStorage.getItem(NS+"folded")||"[]"); } catch(e) { return []; } })());   // rooms folded up in the list
 let MAPKEYS = null, MAPCLIP = [];   // keyboard on the plan (computer): Ctrl+C / Ctrl+V, Ctrl+D, Delete, Esc
 document.addEventListener("keydown", e => { const t = e.target; if (!MAPKEYS || $("sheets").children.length || (t && (t.tagName==="INPUT" || t.tagName==="TEXTAREA" || t.isContentEditable))) return; MAPKEYS(e); });   // the room being worked through
 let records = [], cur = null, curIsNew = false, curAdded = [], aiFilled = new Set(), specSugg = [];
@@ -2645,8 +2646,15 @@ function renderList(){
     shown++;
     const rc = roomCode(r.roomNo) || "";
     if (rc!==lastRoom) { lastRoom = rc; const n = records.filter(x => (roomCode(x.roomNo)||"")===rc).length;   // a heading for each room
-      list.append(el("div",{class:"roomhead"}, el("b",{text: rc ? roomLabel(rc) : "No room yet"}), el("span",{text:n+" item"+(n>1?"s":"")}),
-        rc && MAPS && roomSpot(rc) && !selecting ? el("button",{type:"button",class:"btn",text:"Open on plan",onclick:()=>openRoomPlan(rc)}) : "")); }
+      const nd = rc ? records.filter(x => x.draft && roomCode(x.roomNo)===rc).length : 0;
+      const shut = FOLDED.has(rc), stop = f => e => { e.stopPropagation(); f(); };
+      list.append(el("div",{class:"roomhead"+(shut?" shut":""),role:"button",tabindex:"0","aria-expanded":shut?"false":"true",title:shut?"Show this room's items":"Fold this room",
+          onclick:()=>{ if (FOLDED.has(rc)) FOLDED.delete(rc); else FOLDED.add(rc); try { localStorage.setItem(NS+"folded", JSON.stringify([...FOLDED])); } catch(e) {} renderList(); },
+          onkeydown:e=>{ if (e.key==="Enter" || e.key===" ") { e.preventDefault(); e.currentTarget.click(); } }},
+        el("span",{class:"chev",text:shut?"▸":"▾"}), el("b",{text: rc ? roomLabel(rc) : "No room yet"}), el("span",{text:n+" item"+(n>1?"s":"")+(nd ? " · "+nd+" draft"+(nd>1?"s":"")+" left" : "")}),
+        nd && !selecting ? el("button",{type:"button",class:"btn",text:"Finish room",onclick:stop(()=>finishRoom(rc))}) : "",
+        rc && MAPS && roomSpot(rc) && !selecting ? el("button",{type:"button",class:"btn",text:"Open on plan",onclick:stop(()=>openRoomPlan(rc))}) : "")); }
+    if (FOLDED.has(rc) && !q.length) return;   // folded room: heading only (a search shows everything)
     const m = missing(r);
     let thumb; if (r.photos && r.photos[0]) thumb = el("img",{class:"thumb",alt:"",loading:"lazy"});
     else { thumb = el("div",{class:"thumb art","aria-hidden":"true"}); thumb.insertAdjacentHTML("beforeend", artFor(r.icsName || r.name || "")); }   // the item's drawing until it has a photo
@@ -3501,17 +3509,46 @@ function openPicker(k){
 }
 
 /* ---------- save / delete ---------- */
+// a draft (from room photos) this new item stands for: same room, same item, not the same physical item as one already entered
+function draftFor(rec){
+  const rc = roomCode(rec.roomNo), code = rec.icsCode || rec.drawnCode; if (!rc || !code) return null;
+  const sameThing = records.find(r => r.key!==rec.key && !r.draft && ((rec.id && r.id && String(r.id).trim().toUpperCase()===String(rec.id).trim().toUpperCase()) || (rec.serial && r.serial && String(r.serial).trim().toUpperCase()===String(rec.serial).trim().toUpperCase())));
+  if (sameThing) return null;   // already entered: the duplicate warning covers it
+  const ds = records.filter(r => r.draft && roomCode(r.roomNo)===rc && (r.icsCode||r.drawnCode)===code); if (!ds.length) return null;
+  const pin = hasMarks(rec) && !rec.loc.m.every(m => m.auto) ? rec.loc.m.find(m => m.t==="pin") : null;   // placed by hand: the nearest draft
+  if (pin) ds.sort((a,b) => { const pa = a.loc && a.loc.m && a.loc.m[0], pb = b.loc && b.loc.m && b.loc.m[0]; return (pa ? Math.hypot(pa.x-pin.x, pa.y-pin.y) : 9) - (pb ? Math.hypot(pb.x-pin.x, pb.y-pin.y) : 9); });
+  return ds[0]; }
+// finishing a room: drafts nobody confirmed with an item photo
+function finishRoom(rc, then){
+  const ds = records.filter(r => r.draft && roomCode(r.roomNo)===rc); if (!ds.length) { if (then) then(); return; }
+  const byKind = new Map(); for (const r of ds) { const k = String(r.icsName||r.name||"Item").split(",")[0]; byKind.set(k, (byKind.get(k)||0)+1); }
+  openSheet("Finish "+roomLabel(rc), (body, close) => {
+    body.append(el("p",{style:"margin:0 0 6px",text:ds.length+" draft"+(ds.length>1?"s":"")+" from the room photos "+(ds.length>1?"were":"was")+" not confirmed by an item photo:"}),
+      el("ul",{style:"margin:0 0 10px"}, ...[...byKind].map(([k,n]) => el("li",{text:(n>1 ? n+" × " : "")+k}))),
+      el("button",{type:"button",class:"btn danger block",text:"Delete "+(ds.length>1 ? "these "+ds.length+" drafts" : "this draft"),onclick:async()=>{ close(); await deleteAssets(ds.map(r => r.key)); toast(ds.length+" draft"+(ds.length>1?"s":"")+" deleted from "+roomLabel(rc)+"."); if (then) then(); }}),
+      el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"They are real: keep them as entries",onclick:async()=>{ close(); for (const r of ds) { delete r.draft; r.updatedAt = new Date().toISOString(); await Store.put(r).catch(()=>{}); } renderList(); if (then) then(); }}),
+      el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Not yet",onclick:()=>{ close(); if (then) then(); }}));
+  });
+}
 async function saveCur(){
   const btn = $("btn-save"), wasNew = curIsNew; btn.disabled = true; btn.textContent = "Saving…"; $("btn-next").disabled = true;
   let rec = Object.assign({}, cur); const removed = rec._removed || []; delete rec._removed;
   rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || ""; delete rec.draft;
   rec.updatedAt = new Date().toISOString();
+  let usedDraft = null;
   try {
+    if (wasNew) { usedDraft = draftFor(rec); if (usedDraft) {   // this photo confirms a draft from the room photos: it becomes that entry, in its plan spot
+      const d = usedDraft; rec.key = d.key; rec.createdAt = d.createdAt || rec.createdAt;
+      if (!hasMarks(rec) || rec.loc.m.every(m => m.auto)) rec.loc = d.loc;
+      rec.photos = (rec.photos||[]).concat((d.photos||[]).filter(p => !(rec.photos||[]).some(q => JSON.stringify(q)===JSON.stringify(p))));
+      rec.fromDraft = 1; delete rec.draft; } }
     rec = await Store.put(rec); clearDraft();
     const i = records.findIndex(r=>r.key===rec.key); if (i>=0) records[i] = rec; else records.push(rec);
     removed.forEach(p=>Store.delPhoto(p));
     if (aiCtl) aiCtl.abort();
     const dupNote = dupOf(rec);
+    if (usedDraft) { const left = records.filter(r => r.draft && roomCode(r.roomNo)===roomCode(rec.roomNo) && (r.icsCode||r.drawnCode)===(rec.icsCode||rec.drawnCode)).length, done = records.filter(r => r.fromDraft && roomCode(r.roomNo)===roomCode(rec.roomNo) && (r.icsCode||r.drawnCode)===(rec.icsCode||rec.drawnCode)).length;
+      toast("This confirms the "+String(rec.icsName||"item").split(",")[0]+" draft in "+roomLabel(rec.roomNo)+": "+done+" of "+(done+left)+" confirmed."); }
     cur = null; renderList(); show("list");
     const m = missing(rec);
     const rm = roomCode(rec.roomNo), mates = rm ? records.filter(r => roomCode(r.roomNo)===rm) : [];
@@ -3563,7 +3600,9 @@ const photoNames = (r,i) => (r.photos||[]).map((p,n) => "Photos/"+photoFolder(r,
 const usedTemplates = () => PACK.templates.filter(t => records.some(r => defsOf(r).tpl.id===t.id));
 const xlsxName = t => TEXT.appName+" - "+t.title+" - "+today()+" - NOT the upload file.xlsx";
 // your items: captured with your code, on this or any of your other devices (items from other people came with the shared plan)
-const isMine = r => { const me = whoAmI(); return !r._via && (!me || !r.by || r.by===me); };
+let EXPORT_DRAFTS = false;   // drafts from room photos are guesses: not exported unless asked
+const isMineAny = r => { const me = whoAmI(); return !r._via && (!me || !r.by || r.by===me); };
+const isMine = r => isMineAny(r) && (EXPORT_DRAFTS || !r.draft);
 function buildWorkbook(tpl, withPhotos){
   const Ft = defsFor(tpl.id).F, colKey = {}; for (const [k,f] of Object.entries(Ft)) if (f.col) colKey[f.col] = k;
   const mine = records.map((r,i)=>[r,i]).filter(([r]) => defsOf(r).tpl.id===tpl.id && isMine(r));
@@ -3645,6 +3684,10 @@ async function doExport(kind, btn, status){
 }
 function openExport(){
   openSheet("Export", (body, close) => {
+    const nd = records.filter(r => isMineAny(r) && r.draft).length;
+    if (nd) { const cb = el("input",{type:"checkbox",style:"width:24px;height:24px",checked:EXPORT_DRAFTS,onchange:()=>{ EXPORT_DRAFTS = cb.checked; close(); openExport(); }});
+      body.append(el("label",{class:"banner",style:"margin:0 0 10px;display:flex;gap:10px;align-items:center;cursor:pointer"}, cb,
+        el("span",{text: nd+" draft item"+(nd>1?"s":"")+" from room photos "+(nd>1?"are":"is")+(EXPORT_DRAFTS ? " included. Untick to leave them out." : " left out, because they are not confirmed yet. Tick to include them.")}))); }
     if (!records.filter(isMine).length) return body.append(el("p",{text: records.length ? "None of these assets were captured with your code, so there is nothing of yours to export." : "Add at least one asset first.",style:"margin:0"}));
     { const others = records.length - records.filter(isMine).length; body.append(el("p",{class:"note",style:"margin:0 0 8px",text:"Exports only your items: "+records.filter(isMine).length+(whoAmI() ? " captured as "+whoAmI() : "")+", from all your phones and computers that you have brought in here."+(others ? " "+others+" item(s) from other people are left out." : "")})); }
     const need = records.filter(r=>isMine(r) && missing(r).length).length, nPhotos = records.filter(isMine).reduce((n,r)=>n+(r.photos||[]).length,0);
