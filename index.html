@@ -2623,7 +2623,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1005";
+const PACK_VERSION = "2026-12-09-1010";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2670,7 +2670,9 @@ async function openPack(code){
     catch(e) { if (!p) throw e; }
     applyConfig(p && p.config); dropAttached(p); return p;
   }
-  if (p && p.packVersion!==PACK_VERSION && savedCode() && Store.online()) refreshPack(savedCode());
+  if (p && p.packVersion!==PACK_VERSION && savedCode() && Store.online()) {   // a newer app came with newer lists: use them now (not only after the next restart); offline or slow, keep the ones on this device
+    try { const np = await Promise.race([fetchPack(savedCode()), new Promise((_, no) => setTimeout(() => no({code:"slow"}), 10000))]); await Store.setKV("lists", np); p = np; }
+    catch(e) { refreshPack(savedCode()); } }
   applyConfig(p && p.config); dropAttached(p); return p;
 }
 // A wrong-looking lists file can come from a captive Wi-Fi page or a half-finished download. Check again before locking.
