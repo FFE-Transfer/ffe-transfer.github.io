@@ -279,7 +279,7 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
   .sheet .rpal{max-height:42dvh !important}
 }
 .card{position:relative} .card .grip{position:absolute;right:6px;bottom:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:8px;color:var(--muted);font-size:16px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none}
-.card .grip:hover{background:var(--line)} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
+.card .grip:hover{background:var(--line)} .card.lifted{transform:scale(1.02);box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:3} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
 .pstrip .sph{position:relative;flex:none} .pstrip .sph img{width:84px;height:84px} .pstrip .sph button{position:absolute;top:2px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:13.5px;line-height:1;cursor:pointer}
 .pstrip .sph .mv{left:2px} .pstrip .sph .rm{right:2px}
 .pstrip .sadd{flex:none;width:84px;height:84px;border-radius:10px;border:2px dashed var(--line);background:transparent;color:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer} .pstrip .sadd span{font-size:23.5px;line-height:1} .card.droptarget{outline:3px dashed var(--accent);outline-offset:2px} body.dragphoto #list .card{transition:outline .1s}
@@ -2619,7 +2619,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0914";
+const PACK_VERSION = "2026-12-09-0920";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2849,17 +2849,33 @@ DESK.addEventListener && DESK.addEventListener("change", () => { const v = !$("v
 /* ---------- list view ---------- */
 let query = "";
 let selecting = false; const picked = new Set();
+// drag a card to another place in the list (from the ⋮⋮ handle, or after a long press). Drop on the top or bottom half of another card.
+function dragCard(card, r){ const list = $("list"); let tgt = null, after = false, sc = 0; card.classList.add("dragging");
+  const clear = () => list.querySelectorAll(".dropbefore,.dropafter").forEach(x => x.classList.remove("dropbefore","dropafter"));
+  const noScroll = ev => ev.preventDefault();
+  const mv = ev => { const o = document.elementFromPoint(ev.clientX, ev.clientY), c = o && o.closest(".card");   // over the buttons or a heading: keep the last place
+    if (c===card) { clear(); tgt = null; } else if (c && c.dataset.key) { clear(); const b = c.getBoundingClientRect(); after = ev.clientY > b.top+b.height/2; c.classList.add(after ? "dropafter" : "dropbefore"); tgt = c; }
+    cancelAnimationFrame(sc); const vh = window.innerHeight; if (ev.clientY < 90 || ev.clientY > vh-90) { const d = ev.clientY < 90 ? -12 : 12; const step = () => { document.scrollingElement.scrollBy(0, d); const v = $("view-list"); if (v && v.scrollBy) v.scrollBy(0, d); sc = requestAnimationFrame(step); }; sc = requestAnimationFrame(step); } };
+  const up = () => { cancelAnimationFrame(sc); window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); window.removeEventListener("touchmove", noScroll, {passive:false});
+    card.classList.remove("dragging","lifted"); clear(); if (tgt) moveAsset(r.key, tgt.dataset.key, after); };
+  window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); window.addEventListener("touchmove", noScroll, {passive:false});
+  return mv; }
+let SWALLOW_CLICK = 0;
 function holdToSelect(card, r){
-  let t = 0, held = false, x0 = 0, y0 = 0;
+  let t = 0, held = false, x0 = 0, y0 = 0, dragging = false;
   const cancel = () => { clearTimeout(t); card.classList.remove("pressing"); };
-  card.addEventListener("pointerdown", e => { held = false; x0 = e.clientX; y0 = e.clientY; card.classList.add("pressing");
-    t = setTimeout(() => { held = true; card.classList.remove("pressing"); try { navigator.vibrate && navigator.vibrate(30); } catch(x) {}
-      selecting = true; picked.add(r.key); renderList(); }, 550); });
-  card.addEventListener("pointermove", e => { if (Math.abs(e.clientX-x0)>10 || Math.abs(e.clientY-y0)>10) cancel(); });
-  for (const ev of ["pointerup","pointerleave","pointercancel"]) card.addEventListener(ev, cancel);
+  card.addEventListener("pointerdown", e => { if (e.button>0) return; held = false; dragging = false; x0 = e.clientX; y0 = e.clientY; card.classList.add("pressing");
+    t = setTimeout(() => { held = true; card.classList.remove("pressing"); card.classList.add("lifted"); try { navigator.vibrate && navigator.vibrate(30); } catch(x) {} }, 550); });
+  // held, then moved: it is being moved up or down. Held and let go without moving: select it (to delete).
+  card.addEventListener("touchmove", e => { if (held) e.preventDefault(); }, {passive:false});
+  card.addEventListener("pointermove", e => { const far = Math.abs(e.clientX-x0)>10 || Math.abs(e.clientY-y0)>10;
+    if (!held) { if (far) cancel(); return; }
+    if (!dragging && far && !selecting && !query.trim()) { dragging = true; dragCard(card, r)(e); } });
+  card.addEventListener("pointerup", () => { cancel(); if (held && !dragging) { card.classList.remove("lifted"); if (!selecting) picked.clear(); selecting = true; picked.add(r.key); SWALLOW_CLICK = Date.now()+500; renderList(); } if (dragging) SWALLOW_CLICK = Date.now()+500; });
+  for (const ev of ["pointerleave","pointercancel"]) card.addEventListener(ev, () => { if (!held) cancel(); });
   card.addEventListener("contextmenu", e => e.preventDefault());
   card.addEventListener("click", () => {
-    if (held) { held = false; return; }
+    if (held) { held = false; return; } if (Date.now() < SWALLOW_CLICK) return;   // the tap that ended a long press lands on the redrawn list
     if (!selecting) return openFromList(r);
     if (picked.has(r.key)) picked.delete(r.key); else picked.add(r.key);
     if (!picked.size) selecting = false;
@@ -2968,15 +2984,7 @@ function renderList(){
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (!selecting && !q.length) { const grip = el("span",{class:"grip",title:"Drag to move it up or down","aria-hidden":"true",text:"⋮⋮"}); card.append(grip);
       grip.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); });
-      grip.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); try { grip.setPointerCapture(e.pointerId); } catch(x) {} card.classList.add("dragging"); let tgt = null, after = false, sc = 0;
-        const box = card.closest("#view-list") || document.scrollingElement;
-        const clear = () => list.querySelectorAll(".dropbefore,.dropafter").forEach(x => x.classList.remove("dropbefore","dropafter"));
-        const mv = ev => { const o = document.elementFromPoint(ev.clientX, ev.clientY), c = o && o.closest(".card");   // over the buttons or a heading: keep the last place
-          if (c===card) { clear(); tgt = null; } else if (c && c.dataset.key) { clear(); const b = c.getBoundingClientRect(); after = ev.clientY > b.top+b.height/2; c.classList.add(after ? "dropafter" : "dropbefore"); tgt = c; }
-          const vh = window.innerHeight; cancelAnimationFrame(sc); if (ev.clientY < 90 || ev.clientY > vh-90) { const d = ev.clientY < 90 ? -12 : 12; const step = () => { (document.scrollingElement).scrollBy(0, d); list.parentElement && list.parentElement.scrollBy && list.parentElement.scrollBy(0, d); sc = requestAnimationFrame(step); }; sc = requestAnimationFrame(step); } };
-        const up = () => { cancelAnimationFrame(sc); grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); card.classList.remove("dragging"); clear();
-          if (tgt) moveAsset(r.key, tgt.dataset.key, after); };
-        grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up); });
+      grip.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); dragCard(card, r); });
       card.addEventListener("keydown", e => { if (!e.altKey || !/^Arrow(Up|Down)$/.test(e.key)) return; e.preventDefault(); const k = records.findIndex(x => x.key===r.key), o = records[e.key==="ArrowUp" ? k-1 : k+1];
         if (o) moveAsset(r.key, o.key, e.key==="ArrowDown").then(() => { const c = list.querySelector('.card[data-key="'+r.key+'"]'); c && c.focus(); }); }); }
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
@@ -2986,7 +2994,7 @@ function renderList(){
     card.addEventListener("drop", e => { const i = e.dataTransfer.getData("text/ffe-photo"); card.classList.remove("droptarget"); if (i!=="" && cur) { e.preventDefault(); movePhoto(+i, r.key); } });
     holdToSelect(card, r); list.append(card);
   });
-  if (records.length && !selecting) list.append(el("p",{class:"tip",text:"To delete, press and hold an asset. Then tap others, or Select all."}));
+  if (records.length && !selecting) list.append(el("p",{class:"tip",text:"Press and hold an asset, then drag it to move it up or down. Press, hold and let go to select it (to delete)."}));
   // selection mode: a bar at the top of the list, and Delete in place of Export / Add
   const selbar = $("selbar"); selbar.hidden = !selecting;
   if (selecting) { const all = records.length && picked.size===records.length;
