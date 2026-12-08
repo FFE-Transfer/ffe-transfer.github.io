@@ -2619,7 +2619,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0921";
+const PACK_VERSION = "2026-12-09-0927";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2833,7 +2833,9 @@ async function restoreDraft(){
 const isScore = f => !!(f && f.opts && f.opts.length>7 && f.opts.every(o => /^\d{1,2}$/.test(o)));
 const missing = r => { const d = defsOf(r); return ["name", ...Object.keys(d.F).filter(k => isScore(d.F[k]))].filter((k, i, a) => d.F[k] && a.indexOf(k)===i).filter(k => !String(r[k]??"").trim()); };
 const OPTIONAL_QUIET = new Set(["id","make","model","serial","modelName","barcode"]);   // never nag about these
-const toAdd = r => [];   // nothing beyond the name and the transfer scores is ever flagged (make, model, purchase date, fits new location… are all optional)
+// a soft reminder only (never compulsory): dimensions for furniture; not for biomedical or IT equipment
+const isFurniture = r => /^(FQ|FI|NOICS)/i.test(String(r.icsCode || r.drawnCode || ""));
+const toAdd = r => { const Fr = defsOf(r).F; return Fr.dims && isFurniture(r) && !String(r.dims??"").trim() ? ["dims"] : []; };
 const short = (r, k) => defsOf(r).F[k].label.replace(/ \(.*\)$/,"").replace(/\?$/,"");
 const addText = (r, a) => "To add: "+a.slice(0,3).map(k => short(r,k)).join(", ")+(a.length>3 ? " +"+(a.length-3)+" more" : "");
 const needText = (r, m) => "Needs "+m.slice(0,2).map(k=>short(r,k).toLowerCase()).join(" and ")+(m.length>2?" and "+(m.length-2)+" more":"");
@@ -2980,7 +2982,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[r.icsCode || r.drawnCode, [r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ")}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, r.draft ? el("span",{class:"chip ai",text:"Draft from photos"}) : null, r.draft && /\d{3,4}\s*(W|D|H|L)\b/i.test(r.icsName||"") ? el("span",{class:"chip warn",text:"Check the size"}) : null, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, r.draft ? el("span",{class:"chip ai",text:"Draft from photos"}) : null, r.draft && /\d{3,4}\s*(W|D|H|L)\b/i.test(r.icsName||"") ? el("span",{class:"chip warn",text:"Check the size"}) : null, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : el("span",{class:"chip good",text:"Complete"}), toAdd(r).length ? el("span",{class:"chip",style:"opacity:.8",text:"Dimensions? (optional)"}) : null, r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (!selecting && !q.length) { const grip = el("span",{class:"grip",title:"Drag to move it up or down","aria-hidden":"true",text:"⋮⋮"}); card.append(grip);
       grip.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); });
@@ -3943,7 +3945,7 @@ async function saveCur(){
     else openSheet("Asset saved", (body, close) => { const art = el("div",{class:"done-art"}); art.insertAdjacentHTML("beforeend", UI.check);
       body.append(art, el("p",{text:rec.name || [rec.make,rec.model].filter(Boolean).join(" ") || "Unnamed asset",style:"margin:0;text-align:center;font-weight:600"}),
         m.length ? el("div",{class:"banner",style:"margin:0",text:needText(rec,m)+". You can finish it later from the list."}) : "",
-        !m.length && toAdd(rec).length ? el("div",{class:"banner",style:"margin:0",text:addText(rec,toAdd(rec))+". Add them when you know them."}) : "",
+        !m.length && toAdd(rec).length ? el("div",{class:"note",style:"margin:0",text:"Dimensions are not filled in. Add them if you can (optional)."}) : "",
         dupNote ? el("div",{class:"banner bad",style:"margin:0",text:"Possible duplicate: asset "+dupNote.n+" ("+dupNote.name+") has the same "+dupNote.why+"."}) : "",
         el("button",{type:"button",class:"btn primary block",onclick:()=>{ close(); openEdit(null); }}, "Add the next asset"),
         el("button",{type:"button",class:"btn block",text:"Back to the list",onclick:close})); });
