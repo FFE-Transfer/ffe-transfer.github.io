@@ -1701,10 +1701,27 @@ async function attachEvidence(keys, files, seenAt){
   const used = new Map();
   for (const k of keys) { const r = records.find(x => x.key===k); if (!r) continue; const code = r.icsCode || r.drawnCode, L = (seenAt && seenAt.get(code)) || [];
     if (!L.length) continue; const i = used.get(code)||0; used.set(code, i+1); const s = L.slice().sort((a,b) => b.p-a.p)[i % L.length];
+    if (s.tag) { if (!r.id) r.id = s.tag.b; if (!r.make && s.tag.mk) r.make = s.tag.mk; if (!r.model && s.tag.md) r.model = s.tag.md; }
     try { const blob = await evidenceCrop(files[s.f], s.box); if (!blob) continue; const ph = await Store.addPhoto(blob); ph.at = await photoTime(files[s.f]); ph.evidence = 1; if (s.label) ph.label = 1;
       (r.photos = r.photos||[]).unshift(ph); r.updatedAt = new Date().toISOString(); await Store.put(r); } catch(e) {} } }
+// yellow asset tags (PM…, PMBH…, HMN… on biomedical equipment): find yellow patches the size of a label, so each can be read close up
+function yellowTags(img, W, H){ const k = Math.min(1, 480/Math.max(W,H)), w = Math.round(W*k), h = Math.round(H*k), c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d",{willReadFrequently:true}); g.drawImage(img, 0, 0, w, h); const d = g.getImageData(0,0,w,h).data, B = 6, gw = Math.ceil(w/B), gh = Math.ceil(h/B), on = new Uint8Array(gw*gh);
+  for (let by=0; by<gh; by++) for (let bx=0; bx<gw; bx++) { let n = 0, t = 0;
+    for (let y=by*B; y<Math.min(h,(by+1)*B); y++) for (let x=bx*B; x<Math.min(w,(bx+1)*B); x++) { const i = (y*w+x)*4, r = d[i], gg = d[i+1], b = d[i+2]; t++; if (r>160 && gg>130 && b<120 && r-b>70 && Math.abs(r-gg)<80) n++; }
+    on[by*gw+bx] = n/t > 0.45 ? 1 : 0; }
+  const seen = new Uint8Array(gw*gh), out = [];
+  for (let i=0;i<on.length;i++) if (on[i] && !seen[i]) { let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, n = 0; const q = [i]; seen[i] = 1;
+    while (q.length) { const j = q.pop(), x = j%gw, y = (j/gw)|0; n++; x0 = Math.min(x0,x); y0 = Math.min(y0,y); x1 = Math.max(x1,x); y1 = Math.max(y1,y);
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { const xx = x+dx, yy = y+dy, jj = yy*gw+xx; if (xx>=0 && yy>=0 && xx<gw && yy<gh && on[jj] && !seen[jj]) { seen[jj] = 1; q.push(jj); } } }
+    const bw = x1-x0+1, bh = y1-y0+1; if (n < 3 || bw*bh > gw*gh*0.12) continue;   // a label, not a yellow wall or chair
+    const s = B/k, px = bw*s*0.35, py = bh*s*0.6; out.push([Math.max(0, x0*s-px), Math.max(0, y0*s-py), Math.min(W, (x1+1)*s+px) - Math.max(0, x0*s-px), Math.min(H, (y1+1)*s+py) - Math.max(0, y0*s-py), n]); }
+  return out.sort((a,b) => b[4]-a[4]).slice(0, 6); }
+const normTag = t => String(t||"").toUpperCase().replace(/[^A-Z0-9]/g, "");
+let TAG_IDX = null;
+const tagLookup = t => { if (!TAG_IDX) { TAG_IDX = new Map(); for (const r of (PACK.lists.register||[])) if (r.b) TAG_IDX.set(normTag(r.b), r); } return TAG_IDX.get(normTag(t)) || null; };
 async function photosToItems(files, onStep, likely){   // likely: kinds usual in this kind of room, weighted up
-  const rec = await getRec(onStep), best = new Map(), codes = new Map(), detail = new Map(), tops = [], seenAt = new Map(); let people = 0;
+  const rec = await getRec(onStep), best = new Map(), codes = new Map(), detail = new Map(), tops = [], seenAt = new Map(), tagsOf = new Map(); let people = 0;
   // the kinds beyond the common ones are weighed only where this kind of room usually has one of their rows, or in a store
   const kindUsual = c => !!(likely && likely.size && siblingsOf(rec, c).some(x => likely.has(x)));
   rec.active.fill(1, 0, rec.nCore); for (let i=rec.nCore; i<rec.codes.length; i++) rec.active[i] = kindUsual(rec.codes[i]) ? 1 : 0;
@@ -1784,7 +1801,15 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     let said = [];
     try { onStep && onStep("Reading labels in photo "+(f+1)+"…"); const w = await getOcr(); const t = (await w.recognize(big)).data.text || "";
       for (const line of t.split("\n")) { const id = findAssetId(line); if (id) codes.set(id, (codes.get(id)||0)+1); }
-      said = brandHits(t).filter(c => !NOT_TX.has(c)); } catch(e) {}
+      said = brandHits(t).filter(c => !NOT_TX.has(c));
+      // yellow asset tags, read close up; a tag in the asset register says exactly what the item is
+      const yt = yellowTags(img, W, H); if (yt.length) onStep && onStep("Reading asset tags in photo "+(f+1)+"…");
+      for (const [tx, ty, tw, th] of yt) { const z = document.createElement("canvas"), sc = Math.min(4, 900/Math.max(tw, 1)); z.width = Math.max(1, Math.round(tw*sc)); z.height = Math.max(1, Math.round(th*sc)); z.getContext("2d").drawImage(img, tx, ty, tw, th, 0, 0, z.width, z.height);
+        const tt = String((await w.recognize(z)).data.text || "").toUpperCase(); let id = ""; for (const line of tt.split("\n")) { id = findAssetId(line); if (id) break; }
+        if (!id) { const m = tt.replace(/\s+/g, "").match(/(PMBH|HMN|PM|BME|BM|MNC)[-.]?\d{3,}/); if (m) id = m[0]; } if (!id) continue;
+        codes.set(id, (codes.get(id)||0)+1); const reg = tagLookup(id); if (!reg || !reg.c || NOT_TX.has(reg.c)) continue;
+        const L = tagsOf.get(reg.c) || tagsOf.set(reg.c, new Map()).get(reg.c); if (L.has(normTag(id))) continue; L.set(normTag(id), 1);
+        found.set(reg.c, Math.max(found.get(reg.c)||0, L.size)); if (/^MM/.test(reg.c) && !said.includes(reg.c)) said.push(reg.c);   /* a registered tag wins over a guess from the picture */ (seenAt.get(reg.c) || seenAt.set(reg.c, []).get(reg.c)).push({f, box:[Math.max(0,tx-tw), Math.max(0,ty-th*2), Math.min(W, tw*3), Math.min(H, th*5)], p:1.5, label:true, tag:{b:reg.b, mk:reg.mk||"", md:reg.md||""}}); } } catch(e) {}
     if (said.length) {   // the label says what it is: that wins over a guess from the picture, and other clinical guesses in this photo are dropped
       for (const c of [...found.keys()]) if (/^MM/.test(c) && !said.includes(c)) { found.delete(c); const L = seenAt.get(c); if (L) seenAt.set(c, L.filter(x => x.f!==f)); }
       for (const c of said) { found.set(c, Math.max(found.get(c)||0, 1)); (seenAt.get(c) || seenAt.set(c, []).get(c)).push({f, box:[0,0,W,H], p:1, label:true}); }
@@ -1796,6 +1821,7 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     const peds = [...best].filter(([c]) => /^(FQSM-0(0[3-9]|10)|NOICS-SM-0[1-3])$/.test(c));
     const have = peds.reduce((a, [, n]) => a+n, 0); if (peds.length && desks > have) { const [c] = peds[0]; best.set(c, best.get(c) + desks - have); }
     for (const c of ["ITNE-007","ITNE-049","ITNE-067"]) if (best.has(c) && desks) best.set(c, desks); }   // computers, phones: one per desk once one is seen (change the number if not)   // computers, phones, keyboards: at most one per desk
+  for (const [c, L] of tagsOf) best.set(c, Math.max(best.get(c)||0, L.size));   // each different asset tag is another item
   return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam, tops, seenAt}; }
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
 // dRofus number, sub-group and sub-group code for an item, from ICS 1.11 or the FFE lists (our own NOICS- items have no dRofus number)
@@ -2646,7 +2672,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1015";
+const PACK_VERSION = "2026-12-09-1021";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
