@@ -225,6 +225,10 @@ html{scroll-behavior:smooth}
 .mapfdone{flex:0 0 auto;min-height:48px;padding:0 22px}
 .mapwrap.full .mapfmsg:not(:empty){display:block;position:absolute;left:12px;right:12px;bottom:14px;background:rgba(255,255,255,.95);border-radius:12px;padding:10px 14px;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.15);pointer-events:none}
 .mapopen{margin:6px 0 10px}
+.dropzone{margin-top:10px;padding:22px 14px;border:2px dashed var(--line);border-radius:14px;text-align:center;opacity:.85} .dropzone.over{border-color:var(--accent);background:var(--accent-soft)}
+.roomhead{display:flex;align-items:center;gap:10px;margin:14px 2px 6px;padding:8px 10px;border-left:4px solid var(--accent);background:var(--accent-soft);border-radius:10px}
+.roomhead b{font:700 18px var(--display);flex:1} .roomhead span{opacity:.75;font-size:15px} .roomhead .btn{min-height:40px;padding:4px 12px}
+.thumb.art{display:flex;align-items:center;justify-content:center;padding:8px} .thumb.art svg{width:100%;height:100%;opacity:.85}
 .sheet .rpal .radd{flex:0 0 auto;height:auto;min-height:58px;padding-top:8px;padding-bottom:8px;align-items:center} .sheet .rpal .rname{white-space:normal;line-height:1.25}
 .updbar{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:200;display:flex;gap:10px;align-items:center;background:#0f3b33;color:#fff;padding:12px 14px;border-radius:14px;font-size:17px;box-shadow:0 6px 22px rgba(0,0,0,.3)} .updbar span{flex:1} .updbar .btn{min-height:48px}
 .mapwrap:not(.full) .mtools{display:none}
@@ -1262,8 +1266,23 @@ function openAddChoice(){
   if (!ROOM_TYPES.length) return openEdit(null);
   openSheet("Add", (body, close) => {
     body.append(
-      el("button",{type:"button",class:"btn primary block bigchoice",onclick:()=>{ close(); openEdit(null); }}, el("b",{text:"One asset"}), el("span",{text:"Start with a photo of it or its plate."})),
+      el("button",{type:"button",class:"btn primary block bigchoice",onclick:()=>{ close(); askRoom("One asset: which room is it in?", "Next: the item", c => { openEdit(null); if (c) { cur.roomNo = c; cur.roomName = roomLabel(c); if (cur._carried) cur._carried = cur._carried.filter(k => k!=="roomNo" && k!=="roomName"); ROOM_CTX = c; try { runLookups(); } catch(e) {} renderForm(); } }, true); }}, el("b",{text:"One asset"}), el("span",{text:"Pick the room, then the item."})),
+      el("button",{type:"button",class:"btn block bigchoice",onclick:()=>{ close(); openBatch(); }}, el("b",{text:"Photos of many rooms"}), el("span",{text:"Choose lots of photos with the room number written on them. Draft items are made in each room."})),
       el("button",{type:"button",class:"btn block bigchoice",onclick:()=>{ close(); openRoomMode(); }}, el("b",{text:"A whole room"}), el("span",{text:"Pick the room, tap in what is in it and place them on the plan. Then go through them one by one."})));
+  });
+}
+// step 1 of 2: the room. Then the item (or the whole room on the plan).
+function askRoom(title, goText, then, canSkip){
+  openSheet(title, (body, close) => {
+    const dl = el("datalist",{id:"ar-codes"}, ...(MAPS ? Object.keys(MAPS.rooms) : []).filter(c => !HIDE_SUGGEST.test(c)).sort().map(c => el("option",{value:c, label:roomLabel(c)})));
+    const last = ROOM_CTX || (records.length ? roomCode(records[records.length-1].roomNo) : "");
+    const inp = roomFill(el("input",{type:"text",placeholder:"Room, e.g. MD043",autocapitalize:"characters",enterkeyhint:"go",list:"ar-codes",style:"font-size:20px;width:100%",value: last ? roomLabel(last) : ""}));
+    const note = el("div",{class:"note",style:"margin:8px 0"});
+    const go = () => { const c = roomCode(inp.value); if (!c) { note.textContent = "Type the room number."; return; } if (MAPS && !roomSpot(c)) { note.textContent = "Room "+c+" is not on the plans. Check the number."; return; } close(); then(c); };
+    inp.addEventListener("keydown", e => { if (e.key==="Enter") { e.preventDefault(); go(); } });
+    body.append(el("label",{class:"lab",text:"Room"}), inp, dl, note, el("button",{type:"button",class:"btn primary block",text:goText,onclick:go}),
+      canSkip ? el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"I don't know the room yet",onclick:()=>{ close(); then(""); }}) : "");
+    setTimeout(() => { inp.focus(); inp.select && inp.select(); }, 250);
   });
 }
 function openRoomMode(){
@@ -1408,8 +1427,88 @@ function detailRows(res, counts, redraw){
       Object.values(d.sure).some(x => !x) ? el("div",{class:"note",text:"Not clear in the photo. Please check and tap the right one."}) : null));
   }
   return out; }
+// the room written on a photo (top or bottom strip, e.g. "MD004" or "MD004 Office"), read on this device
+async function roomOnPhoto(file){
+  const img = await createImageBitmap(file), W = img.width, H = img.height, w = await getOcr(), found = [];
+  for (const [y0, h] of [[0, 0.2], [0.8, 0.2], [0, 1]]) {
+    const cv = document.createElement("canvas"), k = Math.min(1, 1800/W); cv.width = Math.round(W*k); cv.height = Math.round(H*h*k);
+    cv.getContext("2d").drawImage(img, 0, H*y0, W, H*h, 0, 0, cv.width, cv.height);
+    const t = ((await w.recognize(cv)).data.text || "").toUpperCase().replace(/[O](?=\d)/g,"0");
+    for (const m of t.matchAll(/\b([A-Z]{2,3})\s*[-.]?\s*([0-9OQD]{3})\b/g)) { const c = roomCode(m[1]+m[2].replace(/[OQD]/g,"0")); if (c && MAPS && MAPS.rooms[c]) found.push(c); }
+    if (found.length) break; }
+  img.close && img.close(); return found[0] || ""; }
+function openBatch(){
+  openSheet("Photos of many rooms", (body, close) => {
+    const pf = el("input",{type:"file",accept:"image/*,.zip,.rar,application/zip,application/vnd.rar,application/x-rar-compressed",multiple:true,hidden:true}), msg = el("div",{class:"note",style:"font-size:16px;margin:8px 0"}), out = el("div");
+    const pd = el("input",{type:"file",multiple:true,hidden:true}); pd.setAttribute("webkitdirectory",""); pd.setAttribute("directory","");
+    const pick = el("button",{type:"button",class:"btn primary block",text:"Choose photos, or a zip or rar file",onclick:()=>pf.click()});
+    const pickDir = el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Choose a folder",onclick:()=>pd.click()});
+    const drop = el("div",{class:"dropzone",text:"Or drag room folders here from File Explorer. Select several with Ctrl or Shift, then drag them in together."});
+    body.append(el("p",{text:"Choose all the photos at once, for example 100. Each photo needs the room number written on it, at the top or bottom (for example MD004 or MD004 Office). A photo with no room number goes with the photo before it. Or use one folder per room, each named with the room number (for example MD003), in a zip or rar file, or as folders: then the folder decides the room. Choosing a folder that holds the room folders brings them all in."}),
+      el("p",{class:"note",text:"The app finds the items in each room's photos and makes draft items in that room, on the plan. You check and finish them later. Only photograph rooms with nobody in them."}), pick, pf, ...(matchMedia("(pointer:fine)").matches ? [pickDir, pd, drop]
+        : [el("p",{class:"note",style:"margin-top:8px",text:"On a phone: long-press to select many photos in the picker. For room folders, put them in a zip or rar file first (phones cannot pick a whole folder in an app)."})]), msg, out);
+    // every way in gives a list of {file, path}; the folders in the path can name the room
+    const fromDrop = async dt => { const out2 = [], walk = (en, path) => new Promise(res => {
+        if (en.isFile) en.file(f => { out2.push({file:f, path:path+f.name}); res(); }, () => res());
+        else if (en.isDirectory) { const rd = en.createReader(), all = []; const more = () => rd.readEntries(async es => { if (!es.length) { for (const e of all) await walk(e, path+en.name+"/"); res(); } else { all.push(...es); more(); } }, () => res()); more(); }
+        else res(); });
+      for (const it of [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean)) await walk(it, ""); return out2; };
+    drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", async e => { e.preventDefault(); drop.classList.remove("over"); run(await fromDrop(e.dataTransfer)); });
+    pd.onchange = () => { const L = [...pd.files].map(f => ({file:f, path:f.webkitRelativePath || f.name})); pd.value = ""; run(L); };
+    pf.onchange = () => { const L = [...pf.files].map(f => ({file:f, path:f.name})); pf.value = ""; run(L); };
+    const run = async entries => { if (!entries.length) return; pick.disabled = pickDir.disabled = true; out.replaceChildren();
+      try {
+        const rooms = new Map(), noRoom = []; let lastRoom = "", guessed = 0, fromZip = 0, skipped = 0;
+        const fs = [], isImg = n => /\.(jpe?g|png|webp)$/i.test(n);
+        const add = (file, path) => { if (/(^|\/)(__MACOSX|\.)/.test(path)) return; if (!isImg(path)) { if (/\.(heic|heif)$/i.test(path)) skipped++; return; }
+          const parts = path.split("/").slice(0,-1).reverse(); let c = ""; for (const pt of parts) { const cc = roomCode(pt); if (cc && (!MAPS || MAPS.rooms[cc])) { c = cc; break; } }   // the nearest folder named with a room
+          if (c) { (rooms.get(c) || rooms.set(c, []).get(c)).push(file); fromZip++; } else fs.push(file); };
+        entries.sort((a,b) => a.path.localeCompare(b.path, undefined, {numeric:true}));
+        for (const {file:f, path} of entries) {
+          if (/\.zip$/i.test(f.name)) { msg.textContent = "Opening "+f.name+"…"; const zip = await JSZip.loadAsync(f);
+            for (const e of Object.values(zip.files).filter(e => !e.dir).sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true})))
+              if (isImg(e.name)) add(new File([await e.async("blob")], e.name.split("/").pop(), {type: /png$/i.test(e.name) ? "image/png" : "image/jpeg"}), e.name); else add(null, e.name); continue; }
+          if (/\.rar$/i.test(f.name)) { msg.textContent = "Opening "+f.name+"…";
+            if (typeof Unrar==="undefined") await loadScript("lib/unrar/unrar.min.js");
+            const wasm = await (await fetch("lib/unrar/unrar.wasm")).arrayBuffer();
+            const ex = await Unrar.createExtractorFromData({wasmBinary:wasm, data:await f.arrayBuffer()});
+            for (const e of [...ex.extract().files]) { const n = e.fileHeader.name.replace(/\\/g,"/"); if (e.fileHeader.flags.directory || !e.extraction) continue;
+              if (isImg(n)) add(new File([e.extraction], n.split("/").pop(), {type: /png$/i.test(n) ? "image/png" : "image/jpeg"}), n); else add(null, n); } continue; }
+          add(f, path); }
+        for (let i=0;i<fs.length;i++) { msg.textContent = "Reading the room number on photo "+(i+1)+" of "+fs.length+"…";
+          let c = ""; try { c = await roomOnPhoto(fs[i]); } catch(e) {}
+          if (!c && lastRoom) { c = lastRoom; guessed++; } if (!c) { noRoom.push(fs[i]); continue; } lastRoom = c; (rooms.get(c) || rooms.set(c, []).get(c)).push(fs[i]); }
+        const plan = []; let k = 0;
+        for (const [c, files] of rooms) { k++; const type = roomTypeFor(roomNameOf(c));
+          const res = await photosToItems(files, t => msg.textContent = roomLabel(c)+" ("+k+" of "+rooms.size+"): "+t, new Set(type ? type.items : []));
+          const counts = new Map(); for (const [code, n] of res.items) if (icsByCode(code) && !NOT_TX.has(code)) counts.set(code, n);
+          plan.push({c, files, counts, res, tops: res.tops || []}); }
+        msg.textContent = "Found "+rooms.size+" room"+(rooms.size!==1?"s":"")+" in "+(fs.length+fromZip)+" photos."+(fromZip ? " "+fromZip+" took their room from their folder name." : "")+(skipped ? " "+skipped+" HEIC photo"+(skipped>1?"s were":" was")+" left out: save them as JPEG first." : "")+(guessed ? " "+guessed+" photo"+(guessed>1?"s":"")+" had no room number and went with the photo before." : "")+(noRoom.length ? " "+noRoom.length+" photo"+(noRoom.length>1?"s":"")+" at the start had no room number and were left out." : "");
+        const ticks = new Map();
+        for (const p of plan) { const n = [...p.counts.values()].reduce((a,b)=>a+b,0), cb = el("input",{type:"checkbox",checked:n>0,style:"width:24px;height:24px"}); ticks.set(p.c, cb);
+          out.append(el("label",{class:"opt",style:"display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer"}, cb,
+            el("div",{}, el("b",{text:roomLabel(p.c)}), el("div",{class:"note",text:p.files.length+" photo"+(p.files.length>1?"s":"")+" · "+n+" item"+(n!==1?"s":"")}),
+              el("div",{class:"note",text:[...p.counts].map(([code, n]) => (n>1 ? n+" × " : "")+String((icsByCode(code)||{}).n||code).split(",")[0]).join(", ") || "No items recognised"}),
+              p.res.people ? el("div",{class:"warn",text:"A person may be in one of these photos."}) : ""))); }
+        const make = el("button",{type:"button",class:"btn primary block",style:"margin-top:10px",text:"Make the draft items",onclick:async()=>{ make.disabled = true; let total = 0, rms = 0;
+          for (const p of plan) { if (!ticks.get(p.c).checked || !p.counts.size) continue; make.textContent = "Making "+roomLabel(p.c)+"…";
+            const keys = await addAssetsIn(p.c, p.counts); rms++; total += keys.length;
+            const recs = keys.map(k => records.find(r => r.key===k)).filter(Boolean), used = new Map();
+            for (let i=0;i<p.files.length;i++) { const top = p.tops[i]; let pool = recs.filter(r => (r.icsCode||r.drawnCode)===top);   // each photo goes with the item it shows most,
+              if (!pool.length) pool = recs.filter(r => !(r.photos||[]).length).slice(0,1); if (!pool.length) pool = recs.slice(0,1); if (!pool.length) continue;   // or else with an item that has none yet
+              const n = used.get(top)||0; used.set(top, n+1); const r = pool[n % pool.length];
+              try { const ph = await Store.addPhoto(await shrink(p.files[i])); (r.photos = r.photos||[]).push(ph); } catch(e) {} }
+            for (const r of recs) { r.draft = 1; r.updatedAt = new Date().toISOString(); await Store.put(r).catch(()=>{}); } }
+          close(); renderList(); show("list"); toast(total+" draft item"+(total!==1?"s":"")+" made in "+rms+" room"+(rms!==1?"s":"")+". Open each one to check and finish it."); }});
+        out.append(make);
+      } catch(e) { msg.textContent = "The photos could not be read on this device ("+(e && e.message || e)+"). Try fewer at a time, or use a computer."; }
+      finally { pick.disabled = pickDir.disabled = false; } };
+  });
+}
 async function photosToItems(files, onStep, likely){   // likely: kinds usual in this kind of room, weighted up
-  const rec = await getRec(onStep), best = new Map(), codes = new Map(), detail = new Map(); let people = 0;
+  const rec = await getRec(onStep), best = new Map(), codes = new Map(), detail = new Map(), tops = []; let people = 0;
   for (let f=0; f<files.length; f++) {
     onStep && onStep("Looking at photo "+(f+1)+" of "+files.length+"…");
     const img = await createImageBitmap(files[f]), W = img.width, H = img.height, S = Math.min(W,H)*0.55, cells = [];
@@ -1424,6 +1523,7 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
       if (code==="bg:person" && cl.p[i]>0.5) people++;
       if (code.startsWith("bg:") || cl.p[i] < (cl.r<0 ? 0.3 : 0.4)) continue; (seen.get(code) || seen.set(code, []).get(code)).push(cl); }
     { const merged = new Map(); for (const [code, L] of seen) { const d = readDetail(rec, code, L), c2 = d ? d.code : code; if (d && !detail.has(c2)) detail.set(c2, d); merged.set(c2, (merged.get(c2)||[]).concat(L)); } seen.clear(); for (const [k,v] of merged) seen.set(k, v); }
+    { let tc = null, tv = 0; for (const [code, L] of seen) for (const cl of L) { const v = Math.max(...cl.p); if (v>tv) { tv = v; tc = code; } } tops[f] = tc; }   // what this photo shows most
     for (const [code, L] of seen) {   // touching cells showing the same kind are one item
       const grid = L.filter(x => x.r>=0), left = new Set(grid.map(x => x.r*3+x.c)); let n = 0;
       while (left.size) { n++; const q = [left.values().next().value]; left.delete(q[0]);
@@ -1435,7 +1535,7 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     try { onStep && onStep("Reading labels in photo "+(f+1)+"…"); const w = await getOcr(); const t = (await w.recognize(big)).data.text || "";
       for (const line of t.split("\n")) { const id = findAssetId(line); if (id) codes.set(id, (codes.get(id)||0)+1); } } catch(e) {}
     img.close && img.close(); }
-  return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam}; }
+  return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam, tops}; }
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
 async function addAssetsIn(room, counts){
   const keep = {cur, curIsNew, aiFilled, aiWhy, lkMine, dirty, step, tpl:cur && cur.tpl, mv:MV}; let keys = [];
@@ -2217,7 +2317,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1311";
+const PACK_VERSION = "2026-12-08-1325";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2524,12 +2624,19 @@ function renderList(){
       el("ol",{}, ...TEXT.emptySteps.map(t => el("li",{text:t})), el("li",{text:TEXT.emptyExport}))));
   }
   const q = query.trim().toUpperCase().split(/\s+/).filter(Boolean);
-  let shown = 0;
-  records.forEach((r,i) => {
+  let shown = 0, lastRoom = null;
+  const roomOrder = []; for (const r of records) { const c = roomCode(r.roomNo) || ""; if (!roomOrder.includes(c)) roomOrder.push(c); }
+  const ordered = records.map((r,i) => [r,i]).sort((a,b) => roomOrder.indexOf(roomCode(a[0].roomNo)||"") - roomOrder.indexOf(roomCode(b[0].roomNo)||"") || a[1]-b[1]);
+  ordered.forEach(([r,i]) => {
     if (q.length) { const hay = [r.name,r.serial,r.barcode,r.id,r.location,r.make,r.model,r.area,r.label,r.roomNo,r.roomName,r.icsName,r.icsCode,r.dept].join(" ").toUpperCase(); if (!q.every(t=>hay.includes(t))) return; }
     shown++;
+    const rc = roomCode(r.roomNo) || "";
+    if (rc!==lastRoom) { lastRoom = rc; const n = records.filter(x => (roomCode(x.roomNo)||"")===rc).length;   // a heading for each room
+      list.append(el("div",{class:"roomhead"}, el("b",{text: rc ? roomLabel(rc) : "No room yet"}), el("span",{text:n+" item"+(n>1?"s":"")}),
+        rc && MAPS && roomSpot(rc) && !selecting ? el("button",{type:"button",class:"btn",text:"Open on plan",onclick:()=>openRoomPlan(rc)}) : "")); }
     const m = missing(r);
-    const thumb = (r.photos&&r.photos[0]) ? el("img",{class:"thumb",alt:"",loading:"lazy"}) : el("div",{class:"thumb",text:"No photo"});
+    let thumb; if (r.photos && r.photos[0]) thumb = el("img",{class:"thumb",alt:"",loading:"lazy"});
+    else { thumb = el("div",{class:"thumb art","aria-hidden":"true"}); thumb.insertAdjacentHTML("beforeend", artFor(r.icsName || r.name || "")); }   // the item's drawing until it has a photo
     if (thumb.tagName==="IMG") Store.photoUrl(r.photos[0]).then(u => { if (u) thumb.src = u; });
     const loc = String(r.location||"").split("\\").filter(Boolean).slice(-2).join(" › ");
     const card = el("button",{type:"button",class:"card"+(m.length?" todo":"")+(cur && cur.key===r.key && !$("view-edit").hidden ? " open" : ""),"data-key":r.key,"aria-label":(r.name||"Unnamed asset")+". Press and hold to delete"},
@@ -2538,7 +2645,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[[r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ") || "No make, model or serial yet"}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, r.draft ? el("span",{class:"chip ai",text:"Draft from photos"}) : null, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : (toAdd(r).length ? el("span",{class:"chip warn",text:addText(r,toAdd(r))}) : el("span",{class:"chip good",text:"Complete"})), r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (selecting) { card.classList.toggle("picked", picked.has(r.key)); card.setAttribute("aria-pressed", picked.has(r.key) ? "true" : "false");
       card.prepend(el("span",{class:"tickbox","aria-hidden":"true",text:picked.has(r.key)?"✓":""})); }
@@ -3344,7 +3451,7 @@ function openPicker(k){
 async function saveCur(){
   const btn = $("btn-save"), wasNew = curIsNew; btn.disabled = true; btn.textContent = "Saving…"; $("btn-next").disabled = true;
   let rec = Object.assign({}, cur); const removed = rec._removed || []; delete rec._removed;
-  rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || "";
+  rec._auto = {}; for (const k of lkMine) if (aiFilled.has(k)) rec._auto[k] = aiWhy[k] || ""; delete rec.draft;
   rec.updatedAt = new Date().toISOString();
   try {
     rec = await Store.put(rec); clearDraft();
