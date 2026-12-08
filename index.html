@@ -331,6 +331,8 @@ select.dd{width:100%;min-height:52px;font:inherit;font-size:18px;padding:10px 12
 .opts{display:flex;flex-wrap:wrap;gap:8px}
 .optb{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:8px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-weight:500;text-align:left}
 .optb[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+.optb.on{background:var(--accent-soft);border-color:var(--accent);font-weight:600}
+.detbox .optb{background:var(--surface);color:var(--ink)} .detbox .optb.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700;box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent)} .detbox .optb.on::before{content:"✓";font-weight:800}
 .optb .dot{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:600 15px var(--body);color:#fff;flex:none}
 .optb svg{width:22px;height:22px;color:var(--muted)}
 .optb[aria-pressed="true"] svg{color:var(--warn)}
@@ -1427,6 +1429,7 @@ function readDetail(rec, code, crops){
       const sims = q.o.map(o => { let d = 0; const t = rec.AV[o.i]; for (let j=0;j<rec.D;j++) d += t[j]*e[j]; return d; });
       sims.forEach((v, k) => { const rest = sims.filter((_,m) => m!==k), gap = v - rest.reduce((a,b)=>a+b,0)/rest.length; if (gap > bv) { bv = gap; bi = k; } }); }
     if (q.k==="height" && q.o[bi].v==="adj" && bv < 0.06) bi = q.o.findIndex(o => o.v==="fixed");   // fixed height unless the lifting legs are clear
+    if (q.k==="kind" && q.o[bi].v==="wire" && !STORE_ANY && bv < 0.06) bi = q.o.findIndex(o => o.v==="book");   // outside a store, a bookcase unless the wire shelves are clear
     ans[q.k] = q.o[bi].v; sure[q.k] = bv > 0.035; }
   return {fi, ans, sure, code: famResolve(f, ans) || code}; }
 async function embedRegion(rec, img, sx, sy, sw, sh){
@@ -1446,13 +1449,13 @@ function detailRows(res, counts, redraw){
     const f = res.fam[d.fi]; let code = code0; const ans = Object.assign({}, d.ans);
     const name = el("div",{class:"note",style:"margin:2px 0 6px"}), box = el("div",{class:"detrow"});
     const show = () => { const o = icsByCode(code); name.replaceChildren(el("span",{text: o ? o.n : code}), o && o.extra ? el("span",{class:"chip bad",style:"margin-left:6px;font-size:13px",text:"Not in ICS 1.11"}) : ""); };
-    const qs = f.qs.map(q => el("div",{class:"opts",style:"margin:4px 0"}, ...q.o.map(o => { const b = el("button",{type:"button",class:"optb"+(ans[q.k]===o.v?" on":""),text:o.l,onclick:()=>{
+    const qs = f.qs.map(q => el("div",{class:"opts",style:"margin:4px 0"}, ...q.o.map(o => { const b = el("button",{type:"button",class:"optb"+(ans[q.k]===o.v?" on":""),"aria-pressed":String(ans[q.k]===o.v),text:o.l,onclick:()=>{
         ans[q.k] = o.v; const nc = famResolve(f, ans); if (nc && nc!==code) { const k = counts.get(code)||1; counts.delete(code); counts.set(nc, Math.max(counts.get(nc)||0, k)); code = nc; redraw(); }
-        [...b.parentNode.children].forEach(x => x.classList.toggle("on", x===b)); show(); }}); return b; })));
+        [...b.parentNode.children].forEach(x => { x.classList.toggle("on", x===b); x.setAttribute("aria-pressed", String(x===b)); }); show(); }}); return b; })));
     show();
     out.push(el("div",{class:"detbox",style:"margin-top:10px;padding:10px;border:1.5px solid var(--line);border-radius:12px"},
       el("b",{text:f.t+": is this right?"}), name, ...qs,
-      Object.values(d.sure).some(x => !x) ? el("div",{class:"note",text:"Not clear in the photo. Please check and tap the right one."}) : null));
+      Object.values(d.sure).some(x => !x) ? el("div",{class:"note",text:"Not clear in the photo: the ticked one is the best guess. Check it and tap the right one."}) : null));
   }
   return out; }
 // the room written on a photo (top or bottom strip, e.g. "MD004" or "MD004 Office"), read on this device
@@ -1590,7 +1593,12 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
         const p = await embedRegion(rec, img, x0, y0, w0, h0); cells.push({r:10+r, c, p, box:[x0, y0, w0, h0]}); } }
     // how sure the photo has to be: higher for things this kind of room does not usually have, and for clinical equipment
     // (monitors, pumps, scales, ECG… look like any box with a screen); a store room can have anything, but clinical items still need to be clear
-    const isClin = c => /^MM/.test(c), usual = c => likely && likely.size && likely.has(c);
+    const isClin = c => /^MM/.test(c), usual = c => (likely && likely.size && likely.has(c)) || c==="FQSN-002";   // wire baskets turn up in any room
+    if (!STORE_ANY) { const a = rec.codes.indexOf("FQSN-002"), z = rec.codes.indexOf("FQSN-007");   // outside a store, wire mesh "bins" are wire baskets / trays
+      if (a>=0 && z>=0) for (const cl of [whole, ...cells.map(x => x.p)]) { cl[a] += cl[z]; cl[z] = 0; } }
+    if (likely && likely.size && !STORE_ANY) for (const f of rec.fam) {   // kinds that differ only in detail (wire shelving or bookcase…) count together as the one usual here; the detail questions then say which
+      const u = f.on.find(c => likely.has(c)); if (!u) continue; const ui = rec.codes.indexOf(u), oi = f.on.filter(c => c!==u).map(c => rec.codes.indexOf(c)).filter(i => i>=0);
+      if (ui>=0 && oi.length) for (const cl of [whole, ...cells.map(x => x.p)]) for (const i of oi) { cl[ui] += cl[i]; cl[i] = 0; } }
     const bar = (c, whole) => usual(c) ? (whole ? 0.45 : 0.6) : (isClin(c) || (likely && likely.size && !STORE_ANY) ? 0.82 : (whole ? 0.5 : 0.65));
     const top = p => { let i = 0; for (let k=1;k<p.length;k++) if (p[k]>p[i]) i = k; return i; };
     const seen = new Map();   // kind -> grid cells where it is the clear best
@@ -1599,14 +1607,25 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     for (const cl of [{p:whole, r:-1, c:-1, box:[0,0,W,H]}, ...cells]) { const i = top(cl.p), code = rec.codes[i]; if (cl.r>=10 && !SMALL_OK.test(code)) continue;
       if (code==="bg:person" && cl.p[i]>0.5) people++;
       if (code.startsWith("bg:") || cl.p[i] < bar(code, cl.r<0)) continue; (seen.get(code) || seen.set(code, []).get(code)).push(cl); }
-    { const merged = new Map(); for (const [code, L] of seen) { const d = readDetail(rec, code, L), c2 = d ? d.code : code; if (c2!==code) for (const x of L) x.from = code; if (d && !detail.has(c2)) detail.set(c2, d); merged.set(c2, (merged.get(c2)||[]).concat(L)); } seen.clear(); for (const [k,v] of merged) seen.set(k, v); }
+    // wire mesh baskets: in a store, the ones that are part of a steel rack are not items of their own; ones standing apart are (each one counted).
+    // Outside a store, baskets sitting on a bookcase or desk are each an item.
+    { const RACK = /^(FQSM-01[5]|FQSM-04[1-8]|FQSN-0(69|7\d|8\d|9\d)|FQSN-1(0\d|1[0-2]))$/, BASK = /^FQSN-00[237]$/;
+      if (STORE_ANY && [...seen.keys()].some(c => RACK.test(c))) { const ri = []; rec.codes.forEach((c, i) => { if (RACK.test(c)) ri.push(i); });
+        const region = cells.filter(x => x.r>=0 && x.r<3 && ri.reduce((a, i) => a+x.p[i], 0) >= 0.3).map(x => x.box);
+        const inRack = box => { const cx = box[0]+box[2]/2, cy = box[1]+box[3]/2; return region.some(b => cx>=b[0] && cx<=b[0]+b[2] && cy>=b[1] && cy<=b[1]+b[3]); };
+        for (const [code, L] of [...seen]) if (BASK.test(code)) { const keep = L.filter(cl => cl.r>=0 && !inRack(cl.box)); if (keep.length) seen.set(code, keep); else seen.delete(code); } }
+    }
+    { const merged = new Map(); for (const [code, L] of seen) { const d = readDetail(rec, code, L);
+        if (d && !STORE_ANY && seen.has("FQSN-002") && rec.fam[d.fi].qs.some(q => q.k==="kind" && q.o.some(o => o.v==="book"))) { d.ans.kind = "book"; d.sure.kind = false; d.code = famResolve(rec.fam[d.fi], d.ans) || d.code; }   // shelves holding wire baskets in an office: a bookcase
+        const c2 = d ? d.code : code; if (c2!==code) for (const x of L) x.from = code; if (d && !detail.has(c2)) detail.set(c2, d); merged.set(c2, (merged.get(c2)||[]).concat(L)); } seen.clear(); for (const [k,v] of merged) seen.set(k, v); }
     { let tc = null, tv = 0; for (const [code, L] of seen) for (const cl of L) { const v = Math.max(...cl.p); if (v>tv) { tv = v; tc = code; } } tops[f] = tc; }   // what this photo shows most
     for (const [code, L] of seen) {   // touching cells showing the same kind are one item
       const grid = L.filter(x => x.r>=0 && x.r<3), left = new Set(grid.map(x => x.r*3+x.c)); let n = 0;
       const nSmall = new Set(L.filter(x => x.r>=10).map(x => x.c)).size;   // side by side in the small squares: separate items
       while (left.size) { n++; const q = [left.values().next().value]; left.delete(q[0]);
         while (q.length) { const k = q.pop(), r = Math.floor(k/3), c = k%3; for (const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]) { const kk = (r+dr)*3+(c+dc); if (r+dr>=0 && r+dr<3 && c+dc>=0 && c+dc<3 && left.has(kk)) { left.delete(kk); q.push(kk); } } } }
-      n = Math.min(Math.max(n, nSmall, 1), /^FQBS/.test(code) ? 4 : 2); found.set(code, n);
+      const nCells = /^FQSN-00[237]$/.test(code) ? new Set(L.filter(x => x.r>=0).map(x => x.r+"/"+x.c)).size : 0;   // baskets: each part of the photo showing one is another basket
+      n = Math.min(Math.max(n, nSmall, nCells, 1), /^FQBS/.test(code) ? 4 : /^FQSN-00[237]$/.test(code) ? 8 : 2); found.set(code, n);
       const b = L.reduce((a, x) => Math.max(...x.p) > Math.max(...a.p) ? x : a);   // the part of the photo that shows it best
       (seenAt.get(code) || seenAt.set(code, []).get(code)).push({f, box:b.box || [0,0,W,H], p:Math.max(...b.p)}); }
     // codes: bar codes and asset numbers on labels
@@ -2431,7 +2450,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1557";
+const PACK_VERSION = "2026-12-08-1611";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
