@@ -1653,12 +1653,35 @@ async function addRoomPhotos(rc, files){ rc = roomCode(rc) || String(rc||"").tri
   for (const f of files) { const id = (f.name||"")+"|"+(f.size||0)+"|"+(f.lastModified||0); if (have.has(id)) continue;
     try { const ph = await Store.addPhoto(await shrink(f)); ph.at = await photoTime(f); ph.src = id; ph.room = rc; L.push(ph); have.add(id); } catch(e) {} }
   saveRoomPh(); }
+// after whole-room photos are added: just keep them, or also find the items in them (only if nobody is in the room)
+function askFindInRoom(n){ return new Promise(res => { let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+  openSheet(n>1 ? n+" room photos added" : "Room photo added", (body, close) => body.append(
+    el("button",{type:"button",class:"btn primary block",onclick:()=>{ fin(true); close(); }}, el("b",{text:"Add and find the items in "+(n>1?"them":"it")}), el("div",{class:"note",style:"color:inherit",text:"Only if nobody is in the room. The items found become drafts you can check."})),
+    el("button",{type:"button",class:"btn block",style:"margin-top:8px",onclick:()=>{ fin(false); close(); }}, el("b",{text:"Just add the photo"+(n>1?"s":"")}), el("div",{class:"note",text:"Kept in the room's folder. Nothing is read."}))), () => fin(false)); }); }
+async function findItemsInRoom(rc, files){
+  openSheet("Items in "+roomLabel(rc), async (body, close) => { const msg = el("div",{class:"note",style:"font-size:15px",text:"Looking at the photos…"}), out = el("div"); body.append(msg, out);
+    try { const type = roomTypeFor(roomNameOf(rc)); STORE_ANY = !type || /store/i.test((type.id||"")+" "+(type.t||""));
+      const res = await photosToItems(files, t => msg.textContent = t, new Set(type ? type.items : [])), counts = new Map();
+      for (const [c, n] of res.items) if (icsByCode(c) && !NOT_TX.has(c)) counts.set(c, n);
+      if (!counts.size) { msg.textContent = "No items were recognised. Add them with Add asset or on the plan."; return; }
+      msg.textContent = "Found these. Change the numbers if needed, then add them as drafts.";
+      const draw = () => out.replaceChildren(...[...counts].map(([c, n]) => el("div",{style:"display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"},
+        el("span",{style:"flex:1",text:String((icsByCode(c)||{}).n||c)}),
+        el("button",{type:"button",class:"btn",style:"min-height:36px;min-width:40px;padding:0",text:"−",onclick:()=>{ counts.set(c, Math.max(0, n-1)); draw(); }}),
+        el("b",{style:"min-width:24px;text-align:center",text:String(n)}),
+        el("button",{type:"button",class:"btn",style:"min-height:36px;min-width:40px;padding:0",text:"+",onclick:()=>{ counts.set(c, n+1); draw(); }}))),
+        el("button",{type:"button",class:"btn primary block",style:"margin-top:10px",text:"Add as drafts in "+roomLabel(rc),onclick:async e=>{ e.target.disabled = true;
+          const keep = new Map([...counts].filter(([, n]) => n>0)); const keys = await addAssetsIn(rc, keep); await attachEvidence(keys, files, res.seenAt);
+          for (const k of keys) { const r = records.find(x => x.key===k); if (r) { r.draft = 1; r.updatedAt = new Date().toISOString(); await Store.put(r).catch(()=>{}); } }
+          close(); renderList(); toast(keys.length+" draft item"+(keys.length!==1?"s":"")+" added to "+roomLabel(rc)+"."); }}));
+      draw(); } catch(e) { msg.textContent = "The photos could not be read on this device. Try fewer at a time."; } }); }
 const roomPhotoCount = rc => (ROOM_PH[rc]||[]).length + records.filter(r => roomCode(r.roomNo)===rc).reduce((a, r) => a+(r.photos||[]).length, 0);
 function roomPhotosSheet(rc){ openSheet("Photos in "+roomLabel(rc), (body, close) => {
   const thumb = (p, i, label, onDel) => { const im = el("img",{alt:label,loading:"lazy",style:"width:112px;height:112px;object-fit:cover;border-radius:10px;cursor:zoom-in",onclick:()=>openZoom(p,i)}); Store.photoUrl(p).then(u => { if (u) im.src = u; });
     return el("div",{class:"sph",style:"position:relative;flex:none"}, im, p.evidence ? el("span",{style:"position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:2px 6px;border-radius:6px",text:"from room photo"}) : "",
       onDel ? el("button",{type:"button","aria-label":"Remove "+label,style:"position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer",text:"×",onclick:onDel}) : ""); };
-  const box = el("div"), add = el("input",{type:"file",accept:"image/*",multiple:true,hidden:true,onchange:async()=>{ const fs = [...add.files]; add.value = ""; if (!fs.length) return; await addRoomPhotos(rc, fs); draw(); renderList(); }});
+  const box = el("div"), add = el("input",{type:"file",accept:"image/*",multiple:true,hidden:true,onchange:async()=>{ const fs = [...add.files]; add.value = ""; if (!fs.length) return; await addRoomPhotos(rc, fs); draw(); renderList();
+    if (await askFindInRoom(fs.length)) findItemsInRoom(rc, fs); }});
   const draw = () => { const items = records.filter(r => roomCode(r.roomNo)===rc).sort((a,b) => String(a.name||"").localeCompare(String(b.name||"")));
     const rp = ROOM_PH[rc]||[];
     box.replaceChildren(
@@ -2623,7 +2646,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1010";
+const PACK_VERSION = "2026-12-09-1015";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
