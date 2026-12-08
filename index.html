@@ -2619,7 +2619,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-0927";
+const PACK_VERSION = "2026-12-09-0928";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4475,6 +4475,8 @@ $("btn-unlock").onclick = async () => {
           location.reload(); }}));
       document.body.append(bar); } catch(e) {} };
   setTimeout(checkUpdate, 4000); document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+  setInterval(() => { if (!document.hidden) checkUpdate(); }, 120000);   // while the app is in use: every 2 minutes
+  window.addEventListener("online", () => setTimeout(checkUpdate, 2000));   // and as soon as there is signal again
   Store.ready = Store.init(); await Store.ready;
   try { PACK = await openPack(hc ? decodeURIComponent(hc[1]) : ""); } catch(e) { show("lock"); $("lock-err").textContent = lockErr(e); return; }
   if (!PACK) return show("lock");
