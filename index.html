@@ -938,13 +938,12 @@ function lkFlags(r){
 }
 // fill the empty boxes of this entry from a row already in a transfer list (matched by its column heading); the asset name is the dRofus item name
 function fillFromRow(o){ if (!cur || !o || !o.x) return 0; const H = {}; for (const [h, v] of Object.entries(o.x)) H[lkNorm(h)] = v; let n = 0;
-  if (o.ic && !cur.icsCode) { const it = (PACK.lists.ics||[]).find(x => x.c===o.ic); if (it && F.icsName) { pickItem("icsName", it); n++; } }
-  for (const [k, f] of Object.entries(F)) { if (!f || !f.col || k==="name" || String(cur[k]??"").trim()) continue; let v = H[lkNorm(f.col)]; if (v==null || v==="" || /^image no/i.test(v)) continue;
+  // the dRofus item is never filled in from here (it is picked by hand); the asset name can be
+  for (const [k, f] of Object.entries(F)) { if (!f || !f.col || /^ics/.test(k) || String(cur[k]??"").trim()) continue; let v = H[lkNorm(f.col)]; if (v==null || v==="" || /^image no/i.test(v)) continue;
     if (k==="purchase" || f.type==="date") v = String(v).slice(0,10);
     if (f.opts && f.opts.length && !f.opts.includes(v)) { const hit = f.opts.find(x => lkNorm(x)===lkNorm(v) || lkNorm(x).startsWith(lkNorm(v))); if (!hit) continue; v = hit; }
     cur[k] = v; aiFilled.add(k); aiWhy[k] = "from the transfer list"; n++; }
-  dirty = true; runLookups(); if (cur.icsName && !cur.nameManual) cur.name = cur.icsName;   // asset name = dRofus item name
-  renderForm(); return n; }
+  dirty = true; runLookups(); renderForm(); return n; }
 // Ask once per asset number: "Already in the Biomed Asset Register. Do you want to continue?"
 let lkAsking = false;
 async function lkAsk(){
@@ -2693,7 +2692,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1046";
+const PACK_VERSION = "2026-12-09-1050";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3195,7 +3194,9 @@ function renderPhotos(){
 }
 function fieldNode(k){
   const f = F[k], id = "f-"+k;
-  const lab = el("label",{for:id}, f.label, f.req ? el("span",{class:"req",text:"required"}) : null, aiFilled.has(k) ? el("span",{class:"chip ai",text:aiWhy[k]||"from photo"}) : null);
+  const lab = el("label",{for:id}, f.label, f.req ? el("span",{class:"req",text:"required"}) : null, aiFilled.has(k) ? el("span",{class:"chip ai",text:aiWhy[k]||"from photo"}) : null,
+    k==="name" && cur.icsName && String(cur.name||"").trim()!==String(cur.icsName).trim() ? el("button",{type:"button",class:"chip",style:"border:0;cursor:pointer;margin-left:6px",title:"Make the asset name the same as the dRofus item",
+      text:"⧉ Copy the dRofus item name",onclick:e=>{ e.preventDefault(); cur.name = cur.icsName; cur.nameManual = false; aiFilled.delete("name"); delete aiWhy.name; dirty = true; renderForm(); toast("Asset name set to the dRofus item name."); }}) : null);
   let ctl;
   const set = v => { cur[k] = v; dirty = true; aiFilled.delete(k); delete aiWhy[k]; if (cur._carried) cur._carried = cur._carried.filter(x=>x!==k);
     if (k==="name") cur.nameManual = v.trim() !== buildName(cur);
