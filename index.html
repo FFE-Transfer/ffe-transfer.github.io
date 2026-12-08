@@ -1617,6 +1617,8 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
     }
     { const merged = new Map(); for (const [code, L] of seen) { const d = readDetail(rec, code, L);
         if (d && !STORE_ANY && seen.has("FQSN-002") && rec.fam[d.fi].qs.some(q => q.k==="kind" && q.o.some(o => o.v==="book"))) { d.ans.kind = "book"; d.sure.kind = false; d.code = famResolve(rec.fam[d.fi], d.ans) || d.code; }   // shelves holding wire baskets in an office: a bookcase
+        if (d && likely && likely.size && !likely.has(d.code)) { const f = rec.fam[d.fi];   // not clear in the photo: prefer what this kind of room usually has
+          for (const q of f.qs) { if (d.sure[q.k] || !/^(drawers|size)$/.test(q.k)) continue;   /* only how big it is; never desk shape or height */ for (const o of q.o) { const a2 = Object.assign({}, d.ans, {[q.k]:o.v}), c3 = famResolve(f, a2); if (c3 && likely.has(c3) && !(c3!==code && seen.has(c3))) { d.ans = a2; d.code = c3; break; } } if (likely.has(d.code)) break; } }
         const c2 = d ? d.code : code; if (c2!==code) for (const x of L) x.from = code; if (d && !detail.has(c2)) detail.set(c2, d); merged.set(c2, (merged.get(c2)||[]).concat(L)); } seen.clear(); for (const [k,v] of merged) seen.set(k, v); }
     { let tc = null, tv = 0; for (const [code, L] of seen) for (const cl of L) { const v = Math.max(...cl.p); if (v>tv) { tv = v; tc = code; } } tops[f] = tc; }   // what this photo shows most
     for (const [code, L] of seen) {   // touching cells showing the same kind are one item
@@ -1641,6 +1643,10 @@ async function photosToItems(files, onStep, likely){   // likely: kinds usual in
       tops[f] = said[0]; }
     for (const [c, n] of found) best.set(c, Math.max(best.get(c)||0, n));
     img.close && img.close(); }
+  { // under-desk pedestals: usually one for each desk or workstation, and the same kind in several photos only counts once
+    const desks = [...best].filter(([c]) => /^(FQDW-0(1\d|2\d|3\d|4\d)|NOICS-DW-)/.test(c) && /^(DESK|WORKSTATION)/.test(String((icsByCode(c)||{}).n||"")) ).reduce((a, [, n]) => a+n, 0);
+    const peds = [...best].filter(([c]) => /^(FQSM-0(0[3-9]|10)|NOICS-SM-0[1-3])$/.test(c));
+    const have = peds.reduce((a, [, n]) => a+n, 0); if (peds.length && desks > have) { const [c] = peds[0]; best.set(c, best.get(c) + desks - have); } }
   return {items: best, codes: [...codes.keys()], people, detail, fam: rec.fam, tops, seenAt}; }
 // add one more asset at a spot on the plan while another asset is open (that one is left exactly as it was)
 async function addAssetsIn(room, counts){
@@ -2450,7 +2456,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-08-1611";
+const PACK_VERSION = "2026-12-08-1646";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
