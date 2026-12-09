@@ -2746,7 +2746,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1043";
+const PACK_VERSION = "2026-12-10-1048";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3347,6 +3347,19 @@ function fieldNode(k){
     const v = cur[k]||"", strip = srcInfo(f.src, f).strip;
     ctl = el("button",{type:"button",id,class:"pick",onclick:()=>openPicker(k)},
       el("span",{class:"val"+(v?"":" ph"),text: v ? (v.startsWith(strip)?v.slice(strip.length):v).trim() : "Tap to search"}), (() => { const g = el("span",{class:"go"}); g.insertAdjacentHTML("beforeend", UI.search); return g; })());
+  } else if (f.type==="date") {   // typed as dd/mm/yyyy (Australian order), with the date in words underneath so 10/12 and 12/10 can't be mixed up
+    const MON = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const words = el("div",{class:"fnote"}), toAu = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v||"")); return m ? m[3]+"/"+m[2]+"/"+m[1] : String(v||""); };
+    const read = t => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t); if (!m) return null; const d = +m[1], mo = +m[2], y = +m[3], dt = new Date(Date.UTC(y, mo-1, d));
+      return dt.getUTCFullYear()===y && dt.getUTCMonth()===mo-1 && dt.getUTCDate()===d && y>1900 && y<2100 ? {iso:y+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0"), d, mo, y, wd:dt.getUTCDay()} : false; };
+    const show = t => { const r = read(t); words.className = "fnote"+(r===false ? " bad" : "");
+      words.textContent = !t ? "Day / month / year, for example 25/03/2019 is 25 March 2019." : r ? r.d+" "+MON[r.mo-1]+" "+r.y+" ("+["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][r.wd]+")" : r===false ? "That date doesn't exist: check the day and the month (day first)." : "Keep typing: day / month / year."; };
+    ctl = el("input",{id,type:"text",inputmode:"numeric",autocomplete:"off",placeholder:"dd/mm/yyyy",maxlength:10,oninput:e=>{
+      const el_ = e.target, back = e.inputType && e.inputType.startsWith("delete"); let t = el_.value.replace(/[^\d\/]/g, "");
+      if (!back) { const dg = t.replace(/\//g, ""); if (!t.includes("/") || /^\d{2}\/\d{2}\d|^\d{4}/.test(t)) t = dg.slice(0,2)+(dg.length>2 ? "/"+dg.slice(2,4) : "")+(dg.length>4 ? "/"+dg.slice(4,8) : ""); else if (/^\d{1,2}\/\d{2}$/.test(t) && dg.length>=3) t += "/"; }
+      el_.value = t; const r = read(t); set(r ? r.iso : t); show(t); }});
+    ctl.value = toAu(cur[k]); show(ctl.value);
+    ctl = el("div",{}, ctl, words);
   } else {
     ctl = el("input",{id,type:f.type==="number"?"number":f.type,inputmode:f.type==="number"?"decimal":null,step:f.type==="number"?"0.01":null,maxlength:f.max,autocomplete:"off",autocapitalize:k==="serial"||k==="model"?"characters":null,oninput:e=>{ set(e.target.value); if (k==="make"||k==="model"||LK_KEYS().has(k)) queueSugg(); }, onchange:()=>{ if (LK_KEYS().has(k)) afterKeyChange(true); }});
     ctl.value = cur[k]||"";
