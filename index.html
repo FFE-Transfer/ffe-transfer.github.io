@@ -971,6 +971,9 @@ async function afterKeyChange(ask){
 function lkBanner(){
   const fl = cur ? lkFlags(cur) : [], box = el("div",{id:"lk-flags"});
   for (const x of fl) box.append(el("div",{class:"banner"+(x.L.ask?" bad":""),style:"margin:0 0 10px",text:x.text}));
+  // an asset ID that is in none of the lists: say so, so nobody waits for it to fill in
+  if (cur && String(cur.id||"").trim().length >= 5 && !LOOKUPS.some(L => L.match && L.match.id && lkFind(L, cur)))
+    box.append(el("div",{class:"note",style:"margin:0 0 10px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px",text:cur.id.trim()+" is not in the Biomed Asset Register or the transfer lists, so nothing fills in from it. Fill in make, model and serial from the nameplate (or add a photo of it and choose Add and read)."}));
   return box;
 }
 const LK_KEYS = () => new Set(LOOKUPS.flatMap(L => Object.keys(L.match||{})));
@@ -2692,7 +2695,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1050";
+const PACK_VERSION = "2026-12-09-1230";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
