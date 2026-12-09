@@ -2704,7 +2704,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1311";
+const PACK_VERSION = "2026-12-09-1313";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2960,7 +2960,7 @@ function dragCard(card, r){ const list = $("list"); let tgt = null, after = fals
     ghost.remove(); line.remove(); mine.forEach(c => c.classList.remove("dragging","lifted")); card.classList.remove("dragging","lifted"); if (tgt) moveAssets(keys, tgt.dataset.key, after); };
   window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); window.addEventListener("touchmove", noScroll, {passive:false});
   return mv; }
-let SWALLOW_CLICK = 0;
+let SWALLOW_CLICK = 0, LAST_PICK = "";
 function holdToSelect(card, r){
   let t = 0, held = false, x0 = 0, y0 = 0, dragging = false, down = false;   // down: this press started on this card
   const cancel = () => { clearTimeout(t); card.classList.remove("pressing"); };
@@ -2976,8 +2976,13 @@ function holdToSelect(card, r){
   card.addEventListener("pointerup", () => { cancel(); if (held && !dragging) { card.classList.remove("lifted"); if (!selecting) picked.clear(); selecting = true; picked.add(r.key); SWALLOW_CLICK = Date.now()+500; renderList(); } if (dragging) SWALLOW_CLICK = Date.now()+500; });
   for (const ev of ["pointerleave","pointercancel"]) card.addEventListener(ev, () => { if (!held) cancel(); });
   card.addEventListener("contextmenu", e => e.preventDefault());
-  card.addEventListener("click", () => {
+  card.addEventListener("click", e => {
     if (held) { held = false; return; } if (Date.now() < SWALLOW_CLICK) return;   // the tap that ended a long press lands on the redrawn list
+    // Ctrl (or ⌘) + click: add to or take out of the selection; Shift + click: everything from the last one picked to this one
+    if (e.ctrlKey || e.metaKey) { if (!selecting) { selecting = true; picked.clear(); if (cur && cur.key!==r.key && records.some(x => x.key===cur.key)) picked.add(cur.key); }   /* like PowerPoint: the one already open is part of it */ if (picked.has(r.key)) picked.delete(r.key); else picked.add(r.key); LAST_PICK = r.key; if (!picked.size) selecting = false; return renderList(); }
+    if (e.shiftKey) { const ks = [...$("list").querySelectorAll(".card[data-key]")].map(c => c.dataset.key), a0 = ks.indexOf(LAST_PICK && ks.includes(LAST_PICK) ? LAST_PICK : (cur && cur.key) || r.key), b0 = ks.indexOf(r.key);
+      if (!selecting) { selecting = true; picked.clear(); } for (const k of ks.slice(Math.min(a0, b0), Math.max(a0, b0)+1)) picked.add(k); return renderList(); }
+    LAST_PICK = r.key;
     if (!selecting) return openFromList(r);
     if (picked.has(r.key)) picked.delete(r.key); else picked.add(r.key);
     if (!picked.size) selecting = false;
