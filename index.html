@@ -2720,7 +2720,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-0942";
+const PACK_VERSION = "2026-12-10-0951";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3068,7 +3068,8 @@ function renderList(){
   const tile = (n, label, cls) => el("div",{class:"stat "+(cls||"")}, el("b",{text:String(n)}), el("span",{text:label}));
   stats.append(tile(records.length, records.length===1?"asset":"assets"), tile(records.length-need, "ready", records.length-need?"good":""), tile(need, "to finish", need?"warn":""));
   sum.append(el("span",{class:"chip",text:"Saved on this device"}));
-  if (MAPS) sum.append(el("button",{type:"button",class:"chip",style:"border:0;min-height:32px;cursor:pointer",title:"Send your plan updates to the shared folder, or get everyone's",text:"⇅ Shared plan",onclick:openSharedPlan}));
+  if (MAPS) sum.append(el("button",{type:"button",class:"chip",style:"border:0;min-height:32px;cursor:pointer",title:"Look at the plans: yours and everyone's items",text:"🗺 View plan",onclick:chooseWholePlan}));
+  if (MAPS) sum.append(el("button",{type:"button",class:"chip",style:"border:0;min-height:32px;cursor:pointer",title:"The shared plan: everyone's items",text:"⇅ Shared plan",onclick:openSharedPlan}));
   { const nb = notBackedUp(); if (nb) sum.append(el("button",{type:"button",class:"chip warn",style:"border:0;min-height:32px",text:nb+" not backed up · Back up",onclick:()=>doBackup(null,null)})); }
   if (installEvt && !isInstalled()) sum.append(el("button",{type:"button",class:"chip ai",style:"border:0;min-height:32px",text:"Install app",onclick:doInstall}));
   $("searchbox").hidden = records.length<4;
@@ -4110,7 +4111,8 @@ const usedTemplates = () => PACK.templates.filter(t => records.some(r => defsOf(
 const xlsxName = t => TEXT.appName+" - "+t.title+" - "+today()+" - NOT the upload file.xlsx";
 // your items: captured with your code, on this or any of your other devices (items from other people came with the shared plan)
 let EXPORT_DRAFTS = false;   // drafts from room photos are guesses: not exported unless asked
-const isMineAny = r => { const me = whoAmI(); return !r._via && (!me || !r.by || r.by===me); };
+let EXPORT_ALL = false;
+const isMineAny = r => { if (EXPORT_ALL) return true; const me = whoAmI(); return !r._via && (!me || !r.by || r.by===me); };
 const isMine = r => isMineAny(r) && (EXPORT_DRAFTS || !r.draft);
 function buildWorkbook(tpl, withPhotos){
   const Ft = defsFor(tpl.id).F, colKey = {}; for (const [k,f] of Object.entries(Ft)) if (f.col) colKey[f.col] = k;
@@ -4163,6 +4165,36 @@ async function saveFile(filename, blob){
   const a = el("a",{href:URL.createObjectURL(blob),download:filename}); document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+// everyone's items in one Excel, from the shared plan: your own list plus every other device's entries, newest copy of each, same asset only once
+async function everyoneList(){
+  const me = whoAmI(), all = await cloudEntries(), by = new Map(), dups = [], seen = new Map(), out = [];
+  const put = (e, who) => { const o = by.get(e.key); if (!o || String(e.updatedAt||"") > String(o.e.updatedAt||"")) by.set(e.key, {e, who}); };
+  for (const r of records.filter(isMineAny)) put(r, me || "this device");
+  for (const f of Object.values(all)) for (const e of f.entries||[]) put(Object.assign({}, e, {photos:[]}), f.by || "another device");
+  const real = v => { v = String(v||"").trim().toUpperCase(); return v && !/^(NIL|N\/A|NA|-|UNKNOWN)$/.test(v) ? v : ""; };
+  for (const x of [...by.values()].sort((a,b) => String(b.e.updatedAt||"").localeCompare(String(a.e.updatedAt||"")))) {
+    const k = real(x.e.id) ? "id:"+lkNorm(x.e.id) : real(x.e.serial) ? "sn:"+real(x.e.serial) : "";
+    if (k && seen.has(k)) { dups.push({e:x.e, who:x.who, kept:seen.get(k)}); continue; }
+    if (k) seen.set(k, x); out.push(x.e); }
+  out.sort((a,b) => String(a.roomNo||"").localeCompare(String(b.roomNo||"")) || String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
+  return {out, dups, people:new Set([...by.values()].map(x => x.who)).size}; }
+async function doExportAll(btn, status){
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "Working…"; btn.after(status); status.style.margin = "8px 0 0";
+  try { if (typeof XLSX==="undefined" || typeof JSZip==="undefined") throw 0;
+    status.textContent = navigator.onLine ? "Getting everyone's latest…" : "No signal: using everyone's items as last brought in.";
+    if (navigator.onLine) await cloudPull(true);
+    const {out, dups, people} = await everyoneList(); if (!out.length) { status.textContent = "Nothing to export yet."; return; }
+    const keep = records; let blob, name; EXPORT_ALL = true; records = out;
+    try { const used = usedTemplates(), stamp = " - everyone";
+      if (used.length===1) { blob = buildWorkbook(used[0], false); name = xlsxName(used[0]).replace(/\.xlsx$/i, stamp+".xlsx"); }
+      else { const zip = new JSZip(), top = TEXT.appName+" "+today()+" everyone/"; for (const t of used) zip.file(top+xlsxName(t).replace(/\.xlsx$/i, stamp+".xlsx"), buildWorkbook(t, false));
+        blob = await zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - everyone - Excel - NOT the upload file.zip"; } }
+    finally { records = keep; EXPORT_ALL = false; }
+    await saveFile(name, blob);
+    const dn = dups.slice(0, 8).map(d => (d.e.id || d.e.serial)+" ("+(d.e.roomNo||"?")+" by "+d.who+"; kept "+(d.kept.e.roomNo||"?")+" by "+d.kept.who+")").join("; ");
+    status.textContent = "Saved “"+name+"”: "+out.length+" item(s) from "+people+" "+(people===1?"person or device":"people or devices")+"."+(dups.length ? " "+dups.length+" duplicate(s) left out, the newer one kept: "+dn+(dups.length>8?"…":"")+"." : " No duplicates found.");
+  } catch(e) { status.textContent = "The file could not be made just now. Try again."; }
+  finally { btn.disabled = false; btn.textContent = label; } }
 async function doExport(kind, btn, status){
   const label = btn.textContent; btn.disabled = true; btn.textContent = "Working… keep this open"; btn.after(status); status.style.margin = "8px 0 0"; status.textContent = "Starting…";
   try { status.scrollIntoView({block:"nearest"}); } catch(e) {}
@@ -4203,7 +4235,10 @@ function openExport(){
     if (nd) { const cb = el("input",{type:"checkbox",style:"width:24px;height:24px",checked:EXPORT_DRAFTS,onchange:()=>{ EXPORT_DRAFTS = cb.checked; close(); openExport(); }});
       body.append(el("label",{class:"banner",style:"margin:0 0 10px;display:flex;gap:10px;align-items:center;cursor:pointer"}, cb,
         el("span",{text: nd+" draft item"+(nd>1?"s":"")+" from room photos "+(nd>1?"are":"is")+(EXPORT_DRAFTS ? " included. Untick to leave them out." : " left out, because they are not confirmed yet. Tick to include them.")}))); }
-    if (!records.filter(isMine).length) return body.append(el("p",{text: records.length ? "None of these assets were captured with your code, so there is nothing of yours to export." : "Add at least one asset first.",style:"margin:0"}));
+    if (!records.filter(isMine).length) { body.append(el("p",{text: records.length ? "None of these assets were captured with your code, so there is nothing of yours to export." : "Nothing of yours to export yet.",style:"margin:0 0 10px"}));
+      if (SYNC) { const st = el("div",{class:"note",role:"status"}), b = el("button",{type:"button",class:"btn primary block",text:"Save Excel with everyone's items"}); b.onclick = () => doExportAll(b, st);
+        body.append(el("div",{class:"opt"}, el("h3",{text:"Everyone's items (shared plan)"}), el("p",{text:"One Excel with what everyone has captured: the newest copy of each item, and the same asset only once."}), b), st); }
+      return; }
     { const others = records.length - records.filter(isMine).length; body.append(el("p",{class:"note",style:"margin:0 0 8px",text:"Exports only your items: "+records.filter(isMine).length+(whoAmI() ? " captured as "+whoAmI() : "")+", from all your devices that you have brought in here."+(others ? " "+others+" item(s) from other people are left out." : "")})); }
     const need = records.filter(r=>isMine(r) && missing(r).length).length, nPhotos = records.filter(isMine).reduce((n,r)=>n+(r.photos||[]).length,0);
     const status = el("div",{class:"note",role:"status"});
@@ -4219,6 +4254,8 @@ function openExport(){
         el("pre",{class:"tree",text:usedTemplates().map(t=>"├─ "+t.title+" (Excel)\n").join("")+(MAPS ? "├─ AFM plans/ (PDF, item locations)\n" : "")+"└─ Photos/\n   ├─ <room, e.g. MD043 Office>/   (room photos)\n   │  ├─ 001 <asset name> - <space ID>/   (item photos)\n   │  └─ …\n   └─ …"}), b1),
       MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF. Every item is an icon in its room: zoom in on the PDF to see crowded rooms, and hover or tap an icon for its name, Asset ID, make, model and serial. Then a list of the items. Assets with no mark go at their room. Earlier batches show in grey."}),
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
+      SYNC ? el("div",{class:"opt"}, el("h3",{text:"Everyone's items (shared plan)"}), el("p",{text:"One Excel with what everyone has captured, from the shared plan: the newest copy of each item, and the same asset (same Asset ID or serial) only once. Photos stay on the device that took them."}),
+        (() => { const b = el("button",{type:"button",class:"btn block",text:"Save Excel with everyone's items"}); b.onclick = () => doExportAll(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per "+(TEXT.tplLabel||"asset category").toLowerCase()+", in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
       el("div",{class:"opt"}, el("h3",{text:"Clear the list"}), el("p",{text:"Once the file is safely on your computer, remove these assets and photos from this device to start the next batch."}),
@@ -4363,7 +4400,8 @@ async function planZip(){ const zip = new JSZip(); zip.file("backup.json", await
 async function planData(){   // the plan only: each item's spot with its name, Asset ID, make, model, serial and room. No list entries, scores or photos.
   const me = whoAmI() || "device", mine = records.map(r => othersMark(r, me)).filter(Boolean).map(m => Object.assign(m, {from:me}));
   const keys = new Set(mine.map(m => m.key)), arc = (await arcGet().catch(()=>[])).filter(a => !keys.has(a.key) && !a.from);   // other people's spots are theirs to send
-  return {app:TEXT.appName, ns:NS, kind:"plan", v:2, made:new Date().toISOString(), by:me, records:[], marks:mine.concat(arc), gone:{marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
+  const entries = records.filter(isMineAny).map(r => { const c = JSON.parse(JSON.stringify(r)); c._np = (r.photos||[]).length; delete c.photos; delete c._removed; return c; });   // full entries, only for the everyone's-Excel export: never put into anyone's list
+  return {app:TEXT.appName, ns:NS, kind:"plan", v:3, made:new Date().toISOString(), by:me, records:[], entries, marks:mine.concat(arc), gone:{marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
 /* On a computer (Chrome or Edge), the OneDrive folder synced to the computer can be linked once: Sync then writes your file into it
    and brings in everyone else's, with no saving or uploading by hand. Phones keep the Send / Get buttons. */
 let PLAN_DIR = null;
@@ -4425,13 +4463,29 @@ async function cloudPull(force){
         if (seen[f.name]===f.sha) continue;
         const g = await gh("plan/"+encodeURIComponent(f.name), {headers:{Accept:"application/vnd.github.raw+json"}}); if (!g.ok) continue;
         let txt; try { txt = await cloudOpen((await g.text()).trim()); } catch(e) { seen[f.name] = f.sha; continue; }
-        const res = await doRestore(new File([txt], f.name, {type:"application/json"}), null, true); if (res) { n += res.added; seen[f.name] = f.sha; } } }
+        const res = await doRestore(new File([txt], f.name, {type:"application/json"}), null, true); if (res) { n += res.added; seen[f.name] = f.sha; }
+        try { const d = JSON.parse(txt), all = await cloudEntries(); all[f.name] = {by:d.by||"", at:d.made||"", entries:d.entries||[]}; await Store.setKV("cloudEntries", all); } catch(e) {} } }
     finally { cloudQuiet--; }
     kvSet("cloudseen", seen); kvSet("cloudgot", new Date().toISOString()); cloudLast = Date.now(); cloudErr(0);
     if (n) { renderList(); if (MV && cur) renderForm(); toast(n+" update(s) from the shared plan."); }
+    ownDupCheck().catch(()=>{});
   } catch(e) { cloudErr(-1); } finally { cloudBusy = false; }
   if (kvGet("clouddirty", 0)) cloudPush().catch(()=>{});
   return n; }
+async function cloudEntries(){ return (await Store.getKV("cloudEntries").catch(()=>null)) || {}; }
+// items in this device's list that are really your other device's (brought in from its file before): offer to keep them there only
+async function ownDupCheck(){
+  const me = whoAmI(), all = await cloudEntries(), asked = kvGet("dupasked", {}), there = new Map();
+  for (const [fn, f] of Object.entries(all)) if (f.by===me) for (const e of f.entries) there.set(e.key, e);
+  const L = records.filter(r => there.has(r.key) && !asked[r.key] && !(r.photos||[]).length && (there.get(r.key)._np > 0 || String(there.get(r.key).updatedAt||"") >= String(r.updatedAt||"")));
+  if (!L.length || $("sheets").children.length) return;
+  const rooms = [...new Set(L.map(r => r.roomNo).filter(Boolean))].slice(0, 6).join(", ");
+  openSheet("Items from your other device", (body, close) => {
+    body.append(el("p",{style:"margin:0 0 10px",text:L.length+" item(s) in this list"+(rooms ? " ("+rooms+")" : "")+" are also in the list on your other device, where they were captured. Keep them only on that device? They stay on this plan, and that device exports them, so nothing is counted twice."}),
+      el("button",{type:"button",class:"btn primary block",style:"margin-bottom:8px",text:"Yes, take them off this list",onclick:async()=>{ close();
+        for (const r of L) { try { await Store.del(r.key); } catch(e) {} } const ks = new Set(L.map(r => r.key)); records = records.filter(r => !ks.has(r.key));
+        await arcMerge(L.map(r => othersMark(Object.assign({}, there.get(r.key), {loc:r.loc}), me)).filter(Boolean)).catch(()=>0); renderList(); toast(L.length+" item(s) now only on your other device."); }}),
+      el("button",{type:"button",class:"btn block",text:"No, keep them here",onclick:()=>{ for (const r of L) asked[r.key] = 1; kvSet("dupasked", asked); close(); }})); }); }
 function cloudPushSoon(){ if (!SYNC || cloudQuiet) return; kvSet("clouddirty", 1); clearTimeout(cloudT); cloudT = setTimeout(() => cloudPush().catch(()=>{}), 6000); }
 async function cloudPush(){
   if (!SYNC) return; if (!navigator.onLine) { kvSet("clouddirty", 1); return; }
