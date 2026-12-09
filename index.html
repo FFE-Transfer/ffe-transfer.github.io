@@ -2714,7 +2714,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1548";
+const PACK_VERSION = "2026-12-09-1558";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4302,8 +4302,9 @@ async function doBackup(btn, status){
 }
 async function doRestore(file, status, quiet){
   try {
-    const zip = await JSZip.loadAsync(file), j = zip.file("backup.json"); if (!j) throw 0;
-    const data = JSON.parse(await j.async("string")); let added = 0, kept = 0, skipped = 0, offs = 0;
+    const isJson = /\.json$/i.test(file.name||"") || file.type==="application/json";   // a shared-plan file can be plain JSON
+    const zip = isJson ? null : await JSZip.loadAsync(file), j = zip && zip.file("backup.json"); if (!isJson && !j) throw 0;
+    const data = isJson ? JSON.parse(await file.text()) : JSON.parse(await j.async("string")); if (!data || !Array.isArray(data.records)) throw 0; let added = 0, kept = 0, skipped = 0, offs = 0;
     // spots taken off the plan on the other device: take them off here too, unless they were placed again here later
     const gm = (data.gone && data.gone.marks) || {}, ga = (data.gone && data.gone.assets) || {};
     if (Object.keys(gm).length) { const mine = await goneAdd("marks", [], ""), all = Object.assign({}, mine);
@@ -4347,15 +4348,32 @@ const kvGet = (k, d) => { try { return JSON.parse(localStorage.getItem(NS+k) || 
 const kvSet = (k, v) => { try { localStorage.setItem(NS+k, JSON.stringify(v)); } catch(e) {} };
 const PLAN_FOLDER = "OneDrive - NSW Health Department \\ PMBH Redevelopment Project - General \\ PMBH Planning \\ FFE Working Group \\ FFE Plan", PLAN_FOLDER_SHORT = "FFE Working Group \\ FFE Plan";
 // a shared-plan update: every item's details and spots on the plans (no photos). Also carried inside each AFM plan PDF, so the PDF can be brought into another device.
-async function planZip(){ const recs = records.map(r => { const c = JSON.parse(JSON.stringify(r)); delete c.photos; return c; });
-  const zip = new JSZip(); zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, kind:"plan", made:new Date().toISOString(), by:whoAmI() || "phone", records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}));
-  return zip; }
+async function planJson(){ return JSON.stringify(await planData()); }
+const planFileName = () => "Shared plan - "+winSafe(whoAmI() || "phone",30)+".json";   // one file per person, replaced each time
+async function planZip(){ const zip = new JSZip(); zip.file("backup.json", await planJson()); return zip; }
+async function planData(){ const recs = records.map(r => { const c = JSON.parse(JSON.stringify(r)); delete c.photos; return c; });
+  return {app:TEXT.appName, ns:NS, kind:"plan", made:new Date().toISOString(), by:whoAmI() || "phone", records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
+/* On a computer (Chrome or Edge), the OneDrive folder synced to the computer can be linked once: Sync then writes your file into it
+   and brings in everyone else's, with no saving or uploading by hand. Phones keep the Send / Get buttons. */
+let PLAN_DIR = null;
+const canLinkFolder = () => typeof window.showDirectoryPicker==="function";
+async function planDir(){ if (!PLAN_DIR) PLAN_DIR = await Store.getKV("planDir").catch(()=>null) || null; return PLAN_DIR; }
+async function linkPlanFolder(status){ try { const d = await showDirectoryPicker({id:"ffeplan", mode:"readwrite"}); PLAN_DIR = d; await Store.setKV("planDir", d).catch(()=>{}); if (status) status.textContent = "Linked to the folder “"+d.name+"”."; return d; }
+  catch(e) { if (status && !(e && e.name==="AbortError")) status.textContent = "The folder could not be linked."; return null; } }
+async function syncPlanFolder(status){
+  const d = await planDir(); if (!d) throw 0;
+  if ((await d.queryPermission({mode:"readwrite"}))!=="granted" && (await d.requestPermission({mode:"readwrite"}))!=="granted") { if (status) status.textContent = "Allow the app to use the folder, then try again."; throw 0; }
+  const mine = planFileName(), files = [];
+  for await (const [n, h] of d.entries()) if (h.kind==="file" && n!==mine && /^Shared plan.*\.(json|zip)$|\.pdf$/i.test(n) && (/\.json$|\.zip$/i.test(n) || /item locations/i.test(n))) files.push(await h.getFile());
+  if (files.length) await getPlanUpdates(files, status); else if (status) status.textContent = "Nobody else's updates in the folder yet.";
+  const w = await (await d.getFileHandle(mine, {create:true})).createWritable(); await w.write(await planJson()); await w.close();   // after bringing theirs in, so yours includes everything
+  kvSet("plansent", new Date().toISOString());
+  if (status) status.textContent += " Your updates are in the folder as “"+mine+"”."; }
 async function sendPlanUpdate(status){
   if (typeof JSZip==="undefined") return toast("Reload the app and try again.");
-  const zip = await planZip(), who = whoAmI() || "phone";
-  const blob = await zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/zip"});
-  const name = "Shared plan - "+winSafe(who,30)+" - "+today()+" "+new Date().toTimeString().slice(0,8).replace(/:/g,"")+".zip";
-  const file = new File([blob], name, {type:"application/zip"});
+  const who = whoAmI() || "phone", blob = new Blob([await planJson()], {type:"application/json"});
+  const name = planFileName(), file = new File([blob], name, {type:"application/json"});
+  if (PLAN_DIR || await planDir()) { try { await syncPlanFolder(status); return; } catch(e) {} }   // computer with the folder linked: straight into it
   try { if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:name});
       kvSet("plansent", new Date().toISOString()); if (status) status.textContent = "Sent. Check it went into the FFE Plan folder in OneDrive."; return; } } catch(e) { if (e && e.name==="AbortError") { if (status) status.textContent = "Not sent."; return; } }
   await saveFile(name, blob); kvSet("plansent", new Date().toISOString());
@@ -4376,12 +4394,17 @@ async function getPlanUpdates(files, status){
 function openSharedPlan(){ openSheet("Shared plan", body => body.append(sharedPlanCard(() => { renderList(); if (MV && cur) renderForm(); }))); }
 function sharedPlanCard(after){
   const status = el("div",{class:"note",role:"status"}), sent = kvGet("plansent",""), got = kvGet("plangotat","");
-  const inp = el("input",{type:"file",accept:".zip,.pdf,application/zip,application/pdf",multiple:true,hidden:true});
+  const inp = el("input",{type:"file",accept:".json,.zip,.pdf,application/json,application/zip,application/pdf",multiple:true,hidden:true});
   inp.onchange = async () => { const fs = [...inp.files]; inp.value = ""; if (fs.length) { await getPlanUpdates(fs, status); if (after) after(); } };
   return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
-    el("p",{text:"Everyone works on the same plan through one shared folder: "+PLAN_FOLDER_SHORT+". Two people can do different rooms at the same time."}),
-    el("button",{type:"button",class:"btn primary block",text:"Send my updates to the shared folder",onclick:()=>sendPlanUpdate(status)}),
-    el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Get everyone's updates (update files or AFM plan PDFs)",onclick:()=>inp.click()}), inp,
+    el("p",{text:"Everyone works on the same plan through one shared folder: "+PLAN_FOLDER_SHORT+". Each person has one small file there (“Shared plan - name.json”, no photos). Bring in everyone's files and you see what they did, then add yours on top. Two people can do different rooms at the same time."}),
+    canLinkFolder() ? (() => { const box = el("div",{style:"margin:0 0 10px"}), draw = async () => { const d = await planDir();
+        box.replaceChildren(d ? el("button",{type:"button",class:"btn primary block",text:"⇅ Sync with the folder “"+d.name+"”",onclick:async()=>{ try { await syncPlanFolder(status); if (after) after(); } catch(e) {} }}) : "",
+          el("button",{type:"button",class:d ? "linkbtn" : "btn primary block",style:d ? "margin-top:6px" : "",text:d ? "Link a different folder" : "Link the FFE Plan folder (OneDrive on this computer)",onclick:async()=>{ if (await linkPlanFolder(status)) { draw(); try { await syncPlanFolder(status); if (after) after(); } catch(e) {} } }}),
+          el("p",{class:"note",style:"margin:6px 0 0",text:d ? "Sync brings in everyone's files from the folder, then saves yours there. Nothing to upload by hand." : "Choose the FFE Plan folder in your OneDrive in File Explorer. After that, one Sync button does both: everyone's updates in, yours out."})); };
+      draw(); return box; })() : "",
+    el("button",{type:"button",class:"btn "+(canLinkFolder() ? "" : "primary ")+"block",text:"Send my updates to the shared folder",onclick:()=>sendPlanUpdate(status)}),
+    el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Get everyone's updates (their .json files, or AFM plan PDFs)",onclick:()=>inp.click()}), inp,
     el("details",{style:"margin-top:8px"}, el("summary",{text:"How"}), el("ol",{class:"steps",style:"margin-top:8px"},
       el("li",{text:"The folder is "+PLAN_FOLDER+". Have the OneDrive app on the phone, signed in with your NSW Health account. On the phone, the folder is under Shared libraries (or Teams), in PMBH Redevelopment Project, Documents, General, PMBH Planning, FFE Working Group, FFE Plan."}),
       el("li",{text:"Send my updates: choose OneDrive in the list, go to the FFE Plan folder, then Upload."}),
