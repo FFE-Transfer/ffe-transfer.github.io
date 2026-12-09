@@ -2598,27 +2598,40 @@ async function planPdfs(){
     const on = items.filter(it => it.e.loc.p===p.id); if (!on.length) continue;
     const doc = await PDFDocument.load(await Maps.file(p.id,"pdf")), page = doc.getPage(0), {width:PW, height:PH} = page.getSize();
     const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    // each symbol sits at its true spot and is small next to the drawing (about 6pt across), so zooming in the PDF reader separates items that are close, as in the app.
-    // Only items at exactly the same spot are nudged side by side.
-    const place = new Map(), jobs = [], sym = await PDFDocument.create(), sFont = await sym.embedFont(StandardFonts.Helvetica), sBold = await sym.embedFont(StandardFonts.HelveticaBold), taken = [];
-    for (const it of on) { const c = locCentre(it.e.loc); if (!c) continue; let x = c[0]*PW, y = PH - c[1]*PH; const n = taken.filter(t => Math.hypot(t[0]-x, t[1]-y) < 1).length;
-      taken.push([x, y]); if (n) { x += 7*Math.cos(n*2.4); y += 7*Math.sin(n*2.4); } place.set(it, {px:x, py:y}); }
+    // Icons only, no text: hover or tap an icon for its details. Each icon is kept inside its room, clear of the walls and of every other icon,
+    // as near to its spot as that allows (a little off is fine). Crowded rooms get smaller icons; zooming in on the PDF shows them clearly.
+    const place = new Map(), jobs = [], sym = await PDFDocument.create(), done = [], WALL = 1.8, GAP = 1.4;
+    const toPt = ([x,y]) => [x*PW, PH-y*PH], inP = (x, y, P) => { let c = false; for (let i=0, j=P.length-1; i<P.length; j=i++) { const [xi,yi] = P[i], [xj,yj] = P[j]; if ((yi>y)!==(yj>y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c = !c; } return c; };
+    const edgeD = (x, y, P) => { let d = 1e9; for (let i=0, j=P.length-1; i<P.length; j=i++) { const [ax,ay] = P[j], [bx,by] = P[i], dx = bx-ax, dy = by-ay, L = dx*dx+dy*dy, t = L ? Math.max(0, Math.min(1, ((x-ax)*dx+(y-ay)*dy)/L)) : 0; d = Math.min(d, Math.hypot(x-ax-t*dx, y-ay-t*dy)); } return d; };
+    const rooms = new Map();
+    for (const it of on) { const c = locCentre(it.e.loc); if (!c) continue; let rc = ""; for (const [k, b] of Object.entries(BOUNDS)) if (b.p===p.id && inPoly(c[0], c[1], b.pts)) { rc = k; break; }
+      if (!rc) { const k = roomCode(it.e.room); if (k && BOUNDS[k] && BOUNDS[k].p===p.id) rc = k; }
+      if (!rooms.has(rc)) rooms.set(rc, []); rooms.get(rc).push({it, x:c[0]*PW, y:PH-c[1]*PH}); }
+    for (const [rc, L] of rooms) { const P = rc ? BOUNDS[rc].pts.map(toPt) : null; L.sort((a,b) => (b.y-a.y) || (a.x-b.x));
+      let cx = 0, cy = 0; if (P) { for (const [x,y] of P) { cx += x; cy += y; } cx /= P.length; cy /= P.length; }
+      const fits = (x, y, R, mine) => (!P || (inP(x, y, P) && edgeD(x, y, P) >= R+WALL)) && done.concat(mine).every(q => Math.hypot(q.x-x, q.y-y) >= q.R+R+GAP);
+      const find = (x0, y0, R, mine) => { for (let k=0; k<1500; k++) { const a = k*2.39996, d = Math.sqrt(k)*R*0.45, x = x0+Math.cos(a)*d, y = y0+Math.sin(a)*d; if (fits(x, y, R, mine)) return [x, y]; } return null; };
+      let got = null;
+      for (let R = 4.5; R >= 1.2 && !got; R *= 0.88) { const mine = []; let ok = true;
+        for (const q of L) { const at = find(q.x, q.y, R, mine) || (P && find(cx, cy, R, mine)); if (!at) { ok = false; break; } mine.push({q, x:at[0], y:at[1], R}); }
+        if (ok) got = mine; }
+      if (!got) got = L.map(q => ({q, x:q.x, y:q.y, R:1.2}));   // no room drawn, or far too many: at their spots, smallest size
+      for (const m of got) { done.push(m); place.set(m.q.it, {px:m.x, py:m.y, R:m.R}); } }
     for (const it of on) { const e = it.e, col = it.live ? (COL[e.tpl] || COL.ipu) : OLD;
       for (const m of e.loc.m) if (m.t==="path" && m.pts && m.pts.length>1)
         page.drawSvgPath("M"+m.pts.map(([x,y]) => (x*PW).toFixed(1)+" "+(y*PH).toFixed(1)).join(" L"), {x:0, y:PH, borderColor:col, borderWidth:it.live ? 1.6 : 1.1, borderOpacity:it.live ? 1 : 0.7}),
         page.drawText(pdfSafe(it.n), {x:m.pts[0][0]*PW+2, y:PH-m.pts[0][1]*PH+2, size:5, font:bold, color:col});
       const pl = place.get(it); if (!pl) continue; const {px, py} = pl;
-      const R = 3, l1 = pdfSafe(it.n), l2 = pdfShort(String(e.icsName || e.name || "Item").split(",")[0], 30), w = Math.max(sBold.widthOfTextAtSize(l1, 2.2), sFont.widthOfTextAtSize(l2, 1.7)), lx = px+R+0.8;
-      const x0 = px-R-0.5, x1 = lx+w+1.2, y0 = py-R-0.5, y1 = py+R+0.5, sp2 = sym.addPage([x1-x0, y1-y0]), X = v => v-x0, Y = v => v-y0;
-      sp2.drawCircle({x:X(px), y:Y(py), size:R, color:rgb(1,1,1), borderColor:col, borderWidth:0.35, opacity:0.95});
-      const rDeg = ((e.loc.m.find(m => m.t==="pin")||{}).r)||0, th = -rDeg*Math.PI/180;   // turned on the map: turn the drawing the same way
+      const R = pl.R, x0 = px-R-0.3, x1 = px+R+0.3, y0 = py-R-0.3, y1 = py+R+0.3, sp2 = sym.addPage([x1-x0, y1-y0]), X = v => v-x0, Y = v => v-y0, k = R/4.5;
+      sp2.drawCircle({x:X(px), y:Y(py), size:R, color:rgb(1,1,1), borderColor:col, borderWidth:0.5*k, opacity:0.95});
+      const rDeg = ((e.loc.m.find(m => m.t==="pin")||{}).r)||0, th = -rDeg*Math.PI/180, a = R*1.3;   // turned on the map: turn the drawing the same way
       if (rDeg) sp2.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th), X(px), Y(py)));
-      for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-2.1, y:2.1, scale:4.2/48, borderColor:col, borderWidth:2} : {x:X(px)-2.1, y:Y(py)+2.1, scale:4.2/48, borderColor:col, borderWidth:2});
+      for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-a/2, y:a/2, scale:a/48, borderColor:col, borderWidth:2.2} : {x:X(px)-a/2, y:Y(py)+a/2, scale:a/48, borderColor:col, borderWidth:2.2});
       if (rDeg) sp2.pushOperators(PDFLib.popGraphicsState());
-      sp2.drawRectangle({x:X(lx), y:Y(py)-2.2, width:w+1, height:4.6, color:rgb(1,1,1), opacity:0.8});
-      sp2.drawText(l1, {x:X(lx)+0.5, y:Y(py)+0.35, size:2.2, font:sBold, color:col}); sp2.drawText(l2, {x:X(lx)+0.5, y:Y(py)-1.8, size:1.7, font:sFont, color:rgb(0.12,0.12,0.12)});
+      { const bx = X(px)+R*0.5, by = Y(py)-R*0.62, bw = R*0.62, bh = R*0.44;   // a small comment mark: hover or tap the icon for its details
+        sp2.drawSvgPath("M0 0 H"+bw+" V"+bh+" H"+(bw*0.45)+" L"+(bw*0.2)+" "+(bh*1.45)+" V"+bh+" H0 Z", {x:bx-bw/2, y:by+bh/2, color:col, borderColor:rgb(1,1,1), borderWidth:0.25*k}); }
       // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
-      const note = pdfSafe(["Item: "+(e.icsName || e.name || "-"), e.id && "Asset ID: "+e.id, e.make && "Make: "+e.make, e.model && "Model: "+e.model, e.serial && "Serial: "+e.serial, "dRofus code: "+(e.ics||"-"), "Room: "+(e.room||"-"),
+      const note = pdfSafe(["No. "+it.n+"  "+(e.icsName || e.name || "-"), e.id && "Asset ID: "+e.id, e.make && "Make: "+e.make, e.model && "Model: "+e.model, e.serial && "Serial: "+e.serial, "dRofus code: "+(e.ics||"-"), "Room: "+(e.room||"-"),
         it.room ? "Placed at the room number" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
       jobs.push({page, rect:[x0, y0, x1, y1], note, e, col, px, py, title:pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset")});
     }
@@ -2627,7 +2640,7 @@ async function planPdfs(){
       jobs.forEach((j,i) => { const aRef = doc.context.nextRef(), pRef = doc.context.nextRef(), c = j.col;
         doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Square", Rect:j.rect, Contents:PDFHexString.fromText(j.note), T:PDFHexString.fromText(j.title), Subj:PDFHexString.fromText(pdfSafe(j.e.icsName || j.e.name || "Asset")),
           NM:PDFHexString.fromText(j.e.key), C:[c.red, c.green, c.blue], BS:{W:0}, F:4, AP:{N:embs[i].ref}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(j.e.at||""))}));
-        doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+6, j.py-40, j.px+176, j.py+40], Parent:aRef, Open:false, F:28}));
+        doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+8, j.py-40, j.px+178, j.py+40], Parent:aRef, Open:false, F:28}));
         j.page.node.addAnnot(aRef); j.page.node.addAnnot(pRef); }); }
     // schedule
     let sp = null, y = 0; const rows = on.slice().sort((a,b) => (a.live===b.live ? 0 : a.live ? -1 : 1));
@@ -2696,7 +2709,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1518";
+const PACK_VERSION = "2026-12-09-1525";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4193,7 +4206,7 @@ function openExport(){
     body.append(
       el("div",{class:"opt"}, el("h3",{text:"Excel and photos"}), el("p",{text:records.length+(records.length===1?" asset":" assets")+" and "+nPhotos+(nPhotos===1?" photo":" photos")+", in one ZIP file:"}),
         el("pre",{class:"tree",text:usedTemplates().map(t=>"├─ "+t.title+" (Excel)\n").join("")+(MAPS ? "├─ AFM plans/ (PDF, item locations)\n" : "")+"└─ Photos/\n   ├─ <room, e.g. MD043 Office>/   (room photos)\n   │  ├─ 001 <asset name> - <space ID>/   (item photos)\n   │  └─ …\n   └─ …"}), b1),
-      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF. Every item has a small symbol with its number and name at its spot: zoom in on the PDF to see crowded rooms, and hover or tap a symbol for its Asset ID, make, model and serial. Then a list of the items. Assets with no mark go at their room. Earlier batches show in grey."}),
+      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF. Every item is an icon in its room: zoom in on the PDF to see crowded rooms, and hover or tap an icon for its name, Asset ID, make, model and serial. Then a list of the items. Assets with no mark go at their room. Earlier batches show in grey."}),
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per "+(TEXT.tplLabel||"asset category").toLowerCase()+", in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
