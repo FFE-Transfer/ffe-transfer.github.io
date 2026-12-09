@@ -633,7 +633,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.extraItems) FFE_EXTRA = c.extraItems; if (c.bounds) BOUNDS = c.bounds; if (c.roomRot) ROOM_ROT = c.roomRot; if (c.sync && c.sync.token && c.sync.repo && c.sync.key) SYNC = c.sync; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.extraItems) FFE_EXTRA = c.extraItems; if (c.bounds) BOUNDS = c.bounds; if (c.roomRot) ROOM_ROT = c.roomRot; if (c.xlTpl) XLTPL = c.xlTpl; if (c.sync && c.sync.token && c.sync.repo && c.sync.key) SYNC = c.sync; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -2746,7 +2746,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1035";
+const PACK_VERSION = "2026-12-10-1043";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4162,6 +4162,36 @@ let EXPORT_DRAFTS = false;   // drafts from room photos are guesses: not exporte
 let EXPORT_ALL = false;
 const isMineAny = r => { if (EXPORT_ALL) return true; const me = whoAmI(); return !r._via && (!me || !r.by || r.by===me); };
 const isMine = r => isMineAny(r) && (EXPORT_DRAFTS || !r.draft);
+// the export in the audit workbook's own format: its Transfer Audit sheet (header rows, logo, colours, fonts, widths, freezes,
+// filter, merges, drop-downs) with the data rows written in, each cell in its column's style without the fill colour
+let XLTPL = {};
+const xEsc = v => String(v).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+const colLetter = i => { let s = ""; i++; while (i) { const m = (i-1)%26; s = String.fromCharCode(65+m)+s; i = Math.floor((i-1)/26); } return s; };
+function cellXml(ref, s, v){ const st = s!=null ? ' s="'+s+'"' : "";
+  if (v==null || v==="") return '<c r="'+ref+'"'+st+'/>';
+  if (typeof v==="number") return '<c r="'+ref+'"'+st+'><v>'+v+'</v></c>';
+  if (typeof v==="object" && v.f) return '<c r="'+ref+'"'+st+'><f>'+xEsc(String(v.f).replace(/^=/,""))+'</f></c>';
+  if (typeof v==="object" && v.t==="n") return '<c r="'+ref+'"'+st+'><v>'+v.v+'</v></c>';
+  const t = typeof v==="object" ? v.v : v; return '<c r="'+ref+'"'+st+' t="inlineStr"><is><t xml:space="preserve">'+xEsc(t)+'</t></is></c>'; }
+function plainSheetXml(aoa, widths){ return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'+
+  (widths ? '<cols>'+widths.map((w,i) => '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join("")+'</cols>' : "")+'<sheetData>'+
+  aoa.map((row,r) => '<row r="'+(r+1)+'">'+row.map((v,i) => cellXml(colLetter(i)+(r+1), null, v)).join("")+'</row>').join("")+'</sheetData></worksheet>'; }
+async function styledBook(tpl, X, dataRows, log, readmeRows){
+  const zip = await JSZip.loadAsync(X.b64, {base64:true}), R0 = X.dataRow, last = R0 + Math.max(dataRows.length, 1) - 1;
+  const rowsXml = dataRows.map((row, n) => { const R = R0+n, out = [];
+    for (const [col, st] of X.order) { const i = X.idx[col]; out.push(cellXml(col+R, st, i<row.length ? row[i] : null)); }
+    return '<row r="'+R+'"'+X.rowAttr+'>'+out.join("")+'</row>'; }).join("");
+  for (const name of Object.keys(zip.files)) { if (!/\.xml$/.test(name)) continue; let t = await zip.file(name).async("string"); if (!t.includes("__LAST__") && !t.includes("<!--ROWS-->")) continue;
+    t = t.split("__LAST__").join(String(last)).split("<!--ROWS-->").join(rowsXml); zip.file(name, t); }
+  // the app's own sheets go after the audit sheets, so the sheet numbers the file already uses stay the same
+  let wb = await zip.file("xl/workbook.xml").async("string"), rels = await zip.file("xl/_rels/workbook.xml.rels").async("string"), ct = await zip.file("[Content_Types].xml").async("string");
+  [["READ ME", plainSheetXml(readmeRows, [110])], ["Capture Log", plainSheetXml(log, [8,14,34,24,16,14,20,18,18,22,22,44,18,18,20,22])]].forEach(([nm, xml], k) => {
+    const id = "rId9"+(k+1)+"0", file = "worksheets/app"+(k+1)+".xml";
+    zip.file("xl/"+file, xml); rels = rels.replace("</Relationships>", '<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="'+file+'"/></Relationships>');
+    wb = wb.replace("</sheets>", '<sheet name="'+nm+'" sheetId="'+(90+k)+'" r:id="'+id+'"/></sheets>');
+    ct = ct.replace("</Types>", '<Override PartName="/xl/'+file+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'); });
+  zip.file("xl/workbook.xml", wb); zip.file("xl/_rels/workbook.xml.rels", rels); zip.file("[Content_Types].xml", ct);
+  return zip.generateAsync({type:"blob", compression:"DEFLATE", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}); }
 function buildWorkbook(tpl, withPhotos){
   const Ft = defsFor(tpl.id).F, colKey = {}; for (const [k,f] of Object.entries(Ft)) if (f.col) colKey[f.col] = k;
   const mine = records.map((r,i)=>[r,i]).filter(([r]) => defsOf(r).tpl.id===tpl.id && isMine(r));
@@ -4176,15 +4206,15 @@ function buildWorkbook(tpl, withPhotos){
     if (Ft[k].type==="number" || Ft[k].num) { const x = Number(v); return isFinite(x) && String(v).trim()!=="" ? x : String(v); }
     return {t:"s",v:String(v)};
   })));
-  let ws;
+  let ws, dataRows = null;
   if (tpl.layout) {   // same rows and columns as the workbook it is pasted into: rows above the data copied, data from layout.dataRow
-    const Lt = tpl.layout, aoa = Lt.top.map(r => r.slice()), colOf = {}; Lt.cols.forEach((h,i) => { if (h) colOf[i] = h; });
+    const Lt = tpl.layout, aoa = Lt.top.map(r => r.slice()), colOf = {}; Lt.cols.forEach((h,i) => { if (h) colOf[i] = h; }); dataRows = [];
     rows.slice(1).forEach((vals,n) => {
       const R = Lt.dataRow+n, row = new Array(Lt.cols.length).fill(null);
       Lt.cols.forEach((h,i) => { const j = tpl.headers.indexOf(h); if (h && j>=0) row[i] = vals[j]; });
       for (const [i,fm] of Object.entries(Lt.formulas||{})) row[+i] = {t:"n", f:fm.replace(/\{r\}/g, R)};
       for (const [i,key] of Object.entries(Lt.mirror||{})) { const r = mine[n][0], v = r[key]; row[+i] = v==null || v==="" ? null : (isFinite(Number(v)) && /^\d+(\.\d+)?$/.test(String(v)) ? Number(v) : {t:"s",v:String(v)}); }
-      aoa.push(row); });
+      aoa.push(row); dataRows.push(row); });
     ws = XLSX.utils.aoa_to_sheet(aoa);
     ws["!cols"] = Lt.cols.map(h => ({wch:h ? Math.min(30, Math.max(10, h.length+2)) : 6}));
     ws["!freeze"] = {xSplit:0, ySplit:Lt.dataRow-1};
@@ -4195,13 +4225,14 @@ function buildWorkbook(tpl, withPhotos){
   const log = [["Row","Asset ID","Name","Asset type","Service area","Asset label","Capacity / energy / utility","Make","Model name","Model number","Serial number","Photo files","Captured","Captured by","In ICS 1.11","Still missing"]];
   mine.forEach(([r,i],n) => log.push([String(n+1), r.id||"", r.name||"", r.atype||"", r.area||"", r.label||"", r.cap||"", r.make||"", r.modelName||"", r.model||"", r.serial||"", withPhotos ? photoNames(r,i).map(x=>x).join("; ") : (r.photos||[]).length+" photo(s) in the app", (r.createdAt||"").slice(0,16).replace("T"," "), r.by||"", r.notIcs ? "No, extra item"+(r.drawnCode?" ("+r.drawnCode+")":"") : "Yes", missing(r).map(k=>Ft[k].label).join(", ")]));
   const ws2 = XLSX.utils.aoa_to_sheet(log); ws2["!cols"] = [8,14,34,24,16,14,20,18,18,22,22,44,18,18,20,22].map(w=>({wch:w}));
-  const wb = XLSX.utils.book_new();
-  const readme = XLSX.utils.aoa_to_sheet([
-    ["THIS IS NOT THE FINAL UPLOAD FILE"],[""],
+  const readmeRows = [
     ["It was saved by the "+TEXT.appName+" app on "+today()+". "+mine.length+" "+tpl.title+" asset(s)."],[""],
     ["To load these assets into "+TEXT.target+":"],
     ...TEXT.readme.map(t => [t.replace(/\{title\}/g, tpl.title).replace(/\{sheet\}/g, tpl.sheet).replace(/\{first\}/g, tpl.layout ? tpl.layout.dataRow : 2).replace(/\{last\}/g, (tpl.layout ? tpl.layout.dataRow : 2)+mine.length-1).replace(/\{file\}/g, tpl.fileName||tpl.title)]),[""],
-    ["The “Capture Log” sheet keeps make, model, photos and other details that the template has no column for."]]);
+    ["The “Capture Log” sheet keeps make, model, photos and other details that the template has no column for."]];
+  if (dataRows && XLTPL[tpl.id]) return styledBook(tpl, XLTPL[tpl.id], dataRows, log, readmeRows);   // the audit file's own sheet, with all its formatting
+  const wb = XLSX.utils.book_new();
+  const readme = XLSX.utils.aoa_to_sheet(readmeRows);
   readme["!cols"] = [{wch:110}];
   XLSX.utils.book_append_sheet(wb, readme, "READ ME FIRST");
   XLSX.utils.book_append_sheet(wb, ws, tpl.sheet.slice(0,31));
@@ -4241,7 +4272,7 @@ async function doExportAll(btn, status, withPhotos){
     const {out, dups, people} = await everyoneList(); if (!out.length) { status.textContent = "Nothing to export yet."; return; }
     let blob, name, lost = 0, noPlans = false; const used = (() => { const k = records; records = out; try { return usedTemplates(); } finally { records = k; } })();
     const book = (t, ph) => { const k = records; EXPORT_ALL = true; records = out; try { return buildWorkbook(t, ph); } finally { records = k; EXPORT_ALL = false; } };   // only for the moment of building: nothing else may see the swapped list
-    if (!withPhotos && used.length===1) { blob = book(used[0], false); name = xlsxName(used[0]); }
+    if (!withPhotos && used.length===1) { blob = await book(used[0], false); name = xlsxName(used[0]); }
     else { const zip = new JSZip(), top = TEXT.appName+" "+today()+"/";
       for (const t of used) zip.file(top+xlsxName(t), book(t, !!withPhotos));
       if (withPhotos) { const total = out.reduce((n, e) => n+(e.photos||[]).filter(p => !p.evidence).length, 0); let done = 0;
@@ -4259,7 +4290,7 @@ async function doExportAll(btn, status, withPhotos){
       blob = await zip.generateAsync({type:"blob", compression:withPhotos ? "STORE" : "DEFLATE", mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - "+(withPhotos ? "with photos" : "Excel")+".zip"; }
     await saveFile(name, blob);
     const dn = dups.slice(0, 8).map(d => (d.e.id || d.e.serial)+" ("+(d.e.roomNo||"?")+" by "+d.who+"; kept "+(d.kept.e.roomNo||"?")+" by "+d.kept.who+")").join("; ");
-    status.textContent = "Saved “"+name+"”: "+out.length+" item(s) from "+people+" "+(people===1?"person or device":"people or devices")+"."+(dups.length ? " "+dups.length+" duplicate(s) left out, the newer one kept: "+dn+(dups.length>8?"…":"")+"." : " No duplicates found.")+(lost ? " "+lost+" photo(s) could not be read on this device." : "")+" Photos are the ones on this device: photos stay on the device that took them."+(noPlans ? " The plan page could not be made." : ""); addSendBtn(status);
+    status.textContent = "Saved “"+name+"”: "+out.length+" item(s) from "+people+" "+(people===1?"person or device":"people or devices")+"."+(dups.length ? " "+dups.length+" duplicate(s) left out, the newer one kept: "+dn+(dups.length>8?"…":"")+"." : " No duplicates found.")+(lost ? " "+lost+" photo(s) could not be read on this device." : "")+(withPhotos ? " Photos are the ones on this device: photos stay on the device that took them." : "")+(noPlans ? " The plan page could not be made." : ""); addSendBtn(status);
   } catch(e) { status.textContent = "The file could not be made just now. Try again."; }
   finally { btn.disabled = false; btn.textContent = label; } }
 async function doExport(kind, btn, status){
@@ -4271,7 +4302,7 @@ async function doExport(kind, btn, status){
     let blob, name, lost = 0, noPlans = false;
     const used = usedTemplates();
     const top = TEXT.appName+" "+today()+"/";   // everything sits inside one folder when unzipped
-    if (kind==="xlsx" && used.length===1) { blob = buildWorkbook(used[0], false); name = xlsxName(used[0]); }
+    if (kind==="xlsx" && used.length===1) { blob = await buildWorkbook(used[0], false); name = xlsxName(used[0]); }
     else if (kind==="xlsx") { const zip = new JSZip(); for (const t of used) zip.file(top+xlsxName(t), buildWorkbook(t, false));
       blob = await zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - Excel.zip"; }
     else {
