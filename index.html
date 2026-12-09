@@ -2721,7 +2721,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-0958";
+const PACK_VERSION = "2026-12-10-1010";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3107,14 +3107,14 @@ function renderList(){
       const head = el("div",{class:"roomhead"+(shut?" shut":"")+(allIn?" picked":""),role:"button",tabindex:"0","aria-expanded":shut?"false":"true","aria-pressed":selecting?String(allIn):null,
           title:selecting ? "Tap to select or unselect every item in this room" : (shut?"Show this room's items":"Fold this room")+". Press and hold (or Ctrl+click) to select the whole room",
           onclick:e=>{ if (head._held) { head._held = false; return; } if (selecting || e.ctrlKey || e.metaKey) return pickRoom(); if (FOLDED.has(rc)) FOLDED.delete(rc); else FOLDED.add(rc); try { localStorage.setItem(NS+"folded", JSON.stringify([...FOLDED])); } catch(e) {} renderList(); },
-          oncontextmenu:e=>{ e.preventDefault(); pickRoom(); },
+          oncontextmenu:e=>{ e.preventDefault(); if (head._pt==="mouse") pickRoom(); },   /* on a phone the long press itself does it: acting on both would select and unselect */
           onkeydown:e=>{ if (e.key==="Enter" || e.key===" ") { e.preventDefault(); e.currentTarget.click(); } }},
         el("span",{class:"chev",text:selecting ? (allIn ? "☑" : "☐") : shut?"▸":"▾"}), el("b",{text: rc ? roomLabel(rc) : "No room yet"}, roomDone(rc) ? el("span",{class:"chip ok",style:"margin-left:8px;font-size:12px;vertical-align:middle",text:"✓ All items in"}) : "",
           ""), (() => { if (!rc) return ""; const np = roomPhotoCount(rc); return el("button",{type:"button",class:"chip",style:"display:inline-block;margin:2px 0 0;font-size:12px;cursor:pointer;border:0",text:"📷 "+(np ? np+" photo"+(np>1?"s":"") : "Photos"),onclick:e=>{ e.stopPropagation(); roomPhotosSheet(rc); }}); })(), el("span",{text:n+" item"+(n>1?"s":"")+(nd ? " · "+nd+" draft"+(nd>1?"s":"")+" left" : "")}),
         nd && !selecting ? el("button",{type:"button",class:"btn",text:"Finish room",onclick:stop(()=>finishRoom(rc))}) : "",
         rc && MAPS && roomSpot(rc) && !selecting ? el("button",{type:"button",class:"btn",text:"Open on plan",onclick:stop(()=>openRoomPlan(rc))}) : "");
       { let t = null, x0 = 0, y0 = 0; const stopT = () => { clearTimeout(t); t = null; };   // press and hold a room: select all its items, like holding an item
-        head.addEventListener("pointerdown", e => { if (e.button) return; head._held = false; x0 = e.clientX; y0 = e.clientY; stopT(); t = setTimeout(() => { t = null; head._held = true; setTimeout(() => { head._held = false; }, 800); if (navigator.vibrate) try { navigator.vibrate(15); } catch(x) {} pickRoom(); }, 500); });
+        head.addEventListener("pointerdown", e => { head._pt = e.pointerType; if (e.button) return; head._held = false; x0 = e.clientX; y0 = e.clientY; stopT(); t = setTimeout(() => { t = null; head._held = true; setTimeout(() => { head._held = false; }, 800); if (navigator.vibrate) try { navigator.vibrate(15); } catch(x) {} pickRoom(); }, 500); });
         head.addEventListener("pointermove", e => { if (t && Math.hypot(e.clientX-x0, e.clientY-y0) > 10) stopT(); });
         ["pointerup","pointercancel","pointerleave"].forEach(ev => head.addEventListener(ev, stopT)); }
       list.append(head); }
