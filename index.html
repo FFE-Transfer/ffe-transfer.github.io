@@ -2629,38 +2629,6 @@ async function planPdfs(){
           NM:PDFHexString.fromText(j.e.key), C:[c.red, c.green, c.blue], BS:{W:0}, F:4, AP:{N:embs[i].ref}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(j.e.at||""))}));
         doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+6, j.py-40, j.px+176, j.py+40], Parent:aRef, Open:false, F:28}));
         j.page.node.addAnnot(aRef); j.page.node.addAnnot(pRef); }); }
-    // a close-up page for each room with items: the room enlarged so every item has room for its symbol and name, and a list of them beside it
-    { const byRoom = new Map();
-      for (const it of on) { if (!it.live) continue; const c = locCentre(it.e.loc); if (!c) continue; const rc = roomAtPt(p.id, c[0], c[1]) || roomCode(it.e.room) || "";
-        if (!byRoom.has(rc)) byRoom.set(rc, []); byRoom.get(rc).push({it, c}); }
-      const src = await PDFDocument.load(await Maps.file(p.id,"pdf"));
-      for (const [rc, L] of [...byRoom].sort((a,b) => String(a[0]).localeCompare(String(b[0])))) {
-        const b = BOUNDS[rc] && BOUNDS[rc].p===p.id ? BOUNDS[rc].pts : null; let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
-        for (const [x,y] of (b || L.map(q => q.c))) { x0 = Math.min(x0,x); y0 = Math.min(y0,y); x1 = Math.max(x1,x); y1 = Math.max(y1,y); }
-        for (const q of L) { x0 = Math.min(x0,q.c[0]); y0 = Math.min(y0,q.c[1]); x1 = Math.max(x1,q.c[0]); y1 = Math.max(y1,q.c[1]); }
-        const padX = Math.max((x1-x0)*0.25, 0.012), padY = Math.max((y1-y0)*0.25, 0.012*PW/PH); x0 = Math.max(0,x0-padX); x1 = Math.min(1,x1+padX); y0 = Math.max(0,y0-padY); y1 = Math.min(1,y1+padY);
-        const box = {left:x0*PW, right:x1*PW, bottom:PH-y1*PH, top:PH-y0*PH}, bw = box.right-box.left, bh = box.top-box.bottom;
-        const ep = await doc.embedPage(src.getPage(0), box), dp = doc.addPage([1191, 842]), AW = 760, AH = 740, sc = Math.min(AW/bw, AH/bh, 12);
-        dp.drawText(pdfSafe((rc ? roomLabel(rc) : "No room")+"  -  "+p.short), {x:30, y:806, size:16, font:bold});
-        dp.drawText(pdfSafe("Close-up of the AFM plan. "+L.length+" item"+(L.length>1?"s":"")+". Tentative locations, "+today()+"."), {x:30, y:790, size:8.5, font});
-        dp.drawPage(ep, {x:30, y:30, width:bw*sc, height:bh*sc}); dp.drawRectangle({x:30, y:30, width:bw*sc, height:bh*sc, borderColor:rgb(0.6,0.6,0.6), borderWidth:0.6});
-        const at = c => [30+(c[0]*PW-box.left)*sc, 30+((PH-c[1]*PH)-box.bottom)*sc];
-        // spread items that would overlap at this size
-        const gs = []; for (const q of L) { const [x, y] = at(q.c); const g = gs.find(g => Math.hypot(g.x-x, g.y-y) < 34); if (g) { g.m.push({q,x,y}); } else gs.push({x, y, m:[{q,x,y}]}); }
-        for (const g of gs) { const n = g.m.length, ring = n>1 ? Math.max(36, 34*n/(2*Math.PI)) : 0;
-          g.m.forEach((m, i) => { const a = Math.PI/2 - i*2*Math.PI/n, px = g.x+Math.cos(a)*ring, py = g.y+Math.sin(a)*ring, e = m.q.it.e, col = COL[e.tpl] || COL.ipu;
-            if (ring) { dp.drawLine({start:{x:m.x, y:m.y}, end:{x:px, y:py}, thickness:0.8, color:col}); dp.drawCircle({x:m.x, y:m.y, size:2, color:col}); }
-            dp.drawCircle({x:px, y:py, size:13, color:rgb(1,1,1), borderColor:col, borderWidth:1.4});
-            for (const d of artPaths(e.icsName || e.name)) dp.drawSvgPath(d, {x:px-9, y:py+9, scale:18/48, borderColor:col, borderWidth:2});
-            const left = ring && Math.cos(a) < -0.2, t1 = pdfSafe(m.q.it.n), t2 = pdfShort(String(e.icsName || e.name || "").split(",")[0], 28), w = Math.max(bold.widthOfTextAtSize(t1, 9), font.widthOfTextAtSize(t2, 7.5));
-            const lx = left ? px-16-w-4 : px+16; dp.drawRectangle({x:lx, y:py-9, width:w+4, height:19, color:rgb(1,1,1), opacity:0.85});
-            dp.drawText(t1, {x:lx+2, y:py+1.5, size:9, font:bold, color:col}); dp.drawText(t2, {x:lx+2, y:py-6.5, size:7.5, font, color:rgb(0.12,0.12,0.12)}); }); }
-        // the list beside it
-        let ty = 770; const tx = 30+AW+30; dp.drawText("Items in this room", {x:tx, y:ty, size:11, font:bold}); ty -= 16;
-        for (const {it} of L.slice().sort((a,b) => String(a.it.n).localeCompare(String(b.it.n)))) { if (ty < 40) break; const e = it.e, col = COL[e.tpl] || COL.ipu;
-          dp.drawText(pdfSafe(it.n), {x:tx, y:ty, size:9, font:bold, color:col}); dp.drawText(pdfShort(e.icsName || e.name || "-", 54), {x:tx+28, y:ty, size:8.5, font}); ty -= 11;
-          const det = [e.id && "Asset ID "+e.id, [e.make, e.model].filter(Boolean).join(" "), e.serial && "S/N "+e.serial].filter(Boolean).join("  ·  ");
-          if (det) { dp.drawText(pdfShort(det, 70), {x:tx+28, y:ty, size:7.5, font, color:rgb(0.35,0.35,0.35)}); ty -= 10; } ty -= 4; } } }
     // schedule
     let sp = null, y = 0; const rows = on.slice().sort((a,b) => (a.live===b.live ? 0 : a.live ? -1 : 1));
     const head = () => { sp = doc.addPage([1191, 842]); y = 790;
@@ -4225,7 +4193,7 @@ function openExport(){
     body.append(
       el("div",{class:"opt"}, el("h3",{text:"Excel and photos"}), el("p",{text:records.length+(records.length===1?" asset":" assets")+" and "+nPhotos+(nPhotos===1?" photo":" photos")+", in one ZIP file:"}),
         el("pre",{class:"tree",text:usedTemplates().map(t=>"├─ "+t.title+" (Excel)\n").join("")+(MAPS ? "├─ AFM plans/ (PDF, item locations)\n" : "")+"└─ Photos/\n   ├─ <room, e.g. MD043 Office>/   (room photos)\n   │  ├─ 001 <asset name> - <space ID>/   (item photos)\n   │  └─ …\n   └─ …"}), b1),
-      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF. Every item has a small symbol with its number and name at its spot: zoom in on the PDF to see crowded rooms, and hover or tap a symbol for its Asset ID, make, model and serial. Then a close-up page for each room and a list. Assets with no mark go at their room. Earlier batches show in grey."}),
+      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF. Every item has a small symbol with its number and name at its spot: zoom in on the PDF to see crowded rooms, and hover or tap a symbol for its Asset ID, make, model and serial. Then a list of the items. Assets with no mark go at their room. Earlier batches show in grey."}),
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per "+(TEXT.tplLabel||"asset category").toLowerCase()+", in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
