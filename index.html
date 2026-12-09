@@ -2721,7 +2721,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1010";
+const PACK_VERSION = "2026-12-10-1013";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4530,7 +4530,7 @@ function sharedPlanCard(after){
     upd.onclick = async () => { upd.disabled = true; st.textContent = "Updating…"; const n = await cloudPull(true); await cloudPush().catch(()=>{}); info();
       if (!kvGet("clouderr","") && n) st.textContent = n+" update(s) brought in. "+st.textContent; upd.disabled = false; if (after) after(); };
     return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
-      el("p",{text:"Updates by itself whenever there is signal. Everyone's items show on your plan and in your AFM plans. Your entries, scores and photos stay on this device."}),
+      el("p",{text:"Updates by itself whenever there is signal. Everyone's items show on the plan, in the app and in the PDFs you save. Your entries, scores and photos stay on this device."}),
       st, upd); }
   return filesCard(after); }
 function filesCard(after){
@@ -4538,7 +4538,7 @@ function filesCard(after){
   const inp = el("input",{type:"file",accept:".json,.zip,.pdf,application/json,application/zip,application/pdf",multiple:true,hidden:true});
   inp.onchange = async () => { const fs = [...inp.files]; inp.value = ""; if (fs.length) { await getPlanUpdates(fs, status); if (after) after(); } };
   return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
-    el("p",{text:"Everyone works on the same plan through one shared folder: "+PLAN_FOLDER_SHORT+". Each person has one small file there (“Shared plan - name.json”). It holds the plan only: where each item is, with its name, Asset ID, make, model and serial. Bring in everyone's files and their items show on your plan and in your AFM plans, so nobody captures the same thing twice. Their entries stay on their device and never come into your list. Two people can do different rooms at the same time."}),
+    el("p",{text:"Everyone works on the same plan through one shared folder: "+PLAN_FOLDER_SHORT+". Each person has one small file there (“Shared plan - name.json”). It holds the plan only: where each item is, with its name, Asset ID, make, model and serial. Bring in everyone's files and their items show on the plan, in the app and in the PDFs you save, so nobody captures the same thing twice. Their entries stay on their device and never come into your list. Two people can do different rooms at the same time."}),
     canLinkFolder() ? (() => { const box = el("div",{style:"margin:0 0 10px"}), draw = async () => { const d = await planDir();
         box.replaceChildren(d ? el("button",{type:"button",class:"btn primary block",text:"⇅ Sync with the folder “"+d.name+"”",onclick:async()=>{ try { await syncPlanFolder(status); if (after) after(); } catch(e) {} }}) : "",
           el("button",{type:"button",class:d ? "linkbtn" : "btn primary block",style:d ? "margin-top:6px" : "",text:d ? "Link a different folder" : "Link the FFE Plan folder (OneDrive on this computer)",onclick:async()=>{ if (await linkPlanFolder(status)) { draw(); try { await syncPlanFolder(status); if (after) after(); } catch(e) {} } }}),
