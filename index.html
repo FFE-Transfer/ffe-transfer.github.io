@@ -2628,18 +2628,18 @@ async function planPdfs(){
       if (rDeg) sp2.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th), X(px), Y(py)));
       for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-a/2, y:a/2, scale:a/48, borderColor:col, borderWidth:2.2} : {x:X(px)-a/2, y:Y(py)+a/2, scale:a/48, borderColor:col, borderWidth:2.2});
       if (rDeg) sp2.pushOperators(PDFLib.popGraphicsState());
-      { const bx = X(px)+R*0.5, by = Y(py)-R*0.62, bw = R*0.62, bh = R*0.44;   // a small comment mark: hover or tap the icon for its details
-        sp2.drawSvgPath("M0 0 H"+bw+" V"+bh+" H"+(bw*0.45)+" L"+(bw*0.2)+" "+(bh*1.45)+" V"+bh+" H0 Z", {x:bx-bw/2, y:by+bh/2, color:col, borderColor:rgb(1,1,1), borderWidth:0.25*k}); }
       // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
       const note = pdfSafe(["No. "+it.n+"  "+(e.icsName || e.name || "-"), e.id && "Asset ID: "+e.id, e.make && "Make: "+e.make, e.model && "Model: "+e.model, e.serial && "Serial: "+e.serial, "dRofus code: "+(e.ics||"-"), "Room: "+(e.room||"-"),
         it.room ? "Placed at the room number" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
-      jobs.push({page, rect:[x0, y0, x1, y1], note, e, col, px, py, title:pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset")});
+      jobs.push({page, rect:[x0, y0, x1, y1], R, note, e, col, px, py, title:pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset")});
     }
-    // each symbol is a comment drawn from its own little picture: select it in any PDF editor and press Delete to take it off
+    // each icon is drawn on the plan, with a comment on its middle that holds the details (hover or tap)
     if (jobs.length) { const embs = await doc.embedPdf(await sym.save(), jobs.map((_,i) => i));   // saved first so its fonts go along
-      jobs.forEach((j,i) => { const aRef = doc.context.nextRef(), pRef = doc.context.nextRef(), c = j.col;
-        doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Square", Rect:j.rect, Contents:PDFHexString.fromText(j.note), T:PDFHexString.fromText(j.title), Subj:PDFHexString.fromText(pdfSafe(j.e.icsName || j.e.name || "Asset")),
-          NM:PDFHexString.fromText(j.e.key), C:[c.red, c.green, c.blue], BS:{W:0}, F:4, AP:{N:embs[i].ref}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(j.e.at||""))}));
+      const blank = doc.context.register(doc.context.stream("", {Type:"XObject", Subtype:"Form", BBox:[0,0,1,1]}));
+      jobs.forEach((j,i) => { const aRef = doc.context.nextRef(), pRef = doc.context.nextRef(), c = j.col, h = j.R*0.3;
+        j.page.drawPage(embs[i], {x:j.rect[0], y:j.rect[1]});   // the icon is part of the drawing; its comment sits on the middle of it, so the reader's comment mark lands on the icon
+        doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Square", Rect:[j.px-h, j.py-h, j.px+h, j.py+h], Contents:PDFHexString.fromText(j.note), T:PDFHexString.fromText(j.title), Subj:PDFHexString.fromText(pdfSafe(j.e.icsName || j.e.name || "Asset")),
+          NM:PDFHexString.fromText(j.e.key), C:[c.red, c.green, c.blue], BS:{W:0}, F:4, AP:{N:blank}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(j.e.at||""))}));
         doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+8, j.py-40, j.px+178, j.py+40], Parent:aRef, Open:false, F:28}));
         j.page.node.addAnnot(aRef); j.page.node.addAnnot(pRef); }); }
     // schedule
@@ -2709,7 +2709,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1525";
+const PACK_VERSION = "2026-12-09-1529";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
