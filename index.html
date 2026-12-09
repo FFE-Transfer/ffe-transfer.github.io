@@ -632,7 +632,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.extraItems) FFE_EXTRA = c.extraItems; if (c.bounds) BOUNDS = c.bounds; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.extraItems) FFE_EXTRA = c.extraItems; if (c.bounds) BOUNDS = c.bounds; if (c.roomRot) ROOM_ROT = c.roomRot; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -1264,7 +1264,7 @@ const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered
 const EXTRA = new Map();
 let HIDE_SUG = new Set(); try { HIDE_SUG = new Set(JSON.parse(localStorage.getItem(NS+"hidesug")||"[]")); } catch(e) {}   // suggestions the user said not to show
 // inner outline of each room on the plans (traced from the plan drawing); items are kept inside their own room
-let BOUNDS = {};
+let BOUNDS = {}, ROOM_ROT = {};
 function inPoly(x, y, pts){ let c = false; for (let i=0, j=pts.length-1; i<pts.length; j=i++) { const [xi,yi] = pts[i], [xj,yj] = pts[j];
   if ((yi>y) !== (yj>y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c = !c; } return c; }
 function clampIn(b, x, y){ if (inPoly(x, y, b.pts)) return null;
@@ -2604,6 +2604,7 @@ async function planPdfs(){
     const toPt = ([x,y]) => [x*PW, PH-y*PH], inP = (x, y, P) => { let c = false; for (let i=0, j=P.length-1; i<P.length; j=i++) { const [xi,yi] = P[i], [xj,yj] = P[j]; if ((yi>y)!==(yj>y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c = !c; } return c; };
     const edgeD = (x, y, P) => { let d = 1e9; for (let i=0, j=P.length-1; i<P.length; j=i++) { const [ax,ay] = P[j], [bx,by] = P[i], dx = bx-ax, dy = by-ay, L = dx*dx+dy*dy, t = L ? Math.max(0, Math.min(1, ((x-ax)*dx+(y-ay)*dy)/L)) : 0; d = Math.min(d, Math.hypot(x-ax-t*dx, y-ay-t*dy)); } return d; };
     const rooms = new Map();
+    const planRot = (() => { const n = {}; for (const [k, v] of Object.entries(ROOM_ROT)) if (BOUNDS[k] && BOUNDS[k].p===p.id) n[v] = (n[v]||0)+1; return +(Object.entries(n).sort((a,b) => b[1]-a[1])[0] || [0])[0]; })();   // rooms with no readable name: the way most names on this plan read
     for (const it of on) { const c = locCentre(it.e.loc); if (!c) continue; let rc = ""; for (const [k, b] of Object.entries(BOUNDS)) if (b.p===p.id && inPoly(c[0], c[1], b.pts)) { rc = k; break; }
       if (!rc) { const k = roomCode(it.e.room); if (k && BOUNDS[k] && BOUNDS[k].p===p.id) rc = k; }
       if (!rooms.has(rc)) rooms.set(rc, []); rooms.get(rc).push({it, x:c[0]*PW, y:PH-c[1]*PH}); }
@@ -2616,7 +2617,8 @@ async function planPdfs(){
         for (const q of L) { const at = find(q.x, q.y, R, mine) || (P && find(cx, cy, R, mine)); if (!at) { ok = false; break; } mine.push({q, x:at[0], y:at[1], R}); }
         if (ok) got = mine; }
       if (!got) got = L.map(q => ({q, x:q.x, y:q.y, R:1.2}));   // no room drawn, or far too many: at their spots, smallest size
-      for (const m of got) { done.push(m); place.set(m.q.it, {px:m.x, py:m.y, R:m.R}); } }
+      const rot = rc && ROOM_ROT[rc]!=null ? ROOM_ROT[rc] : planRot;
+      for (const m of got) { done.push(m); place.set(m.q.it, {px:m.x, py:m.y, R:m.R, rot}); } }
     for (const it of on) { const e = it.e, col = it.live ? (COL[e.tpl] || COL.ipu) : OLD;
       for (const m of e.loc.m) if (m.t==="path" && m.pts && m.pts.length>1)
         page.drawSvgPath("M"+m.pts.map(([x,y]) => (x*PW).toFixed(1)+" "+(y*PH).toFixed(1)).join(" L"), {x:0, y:PH, borderColor:col, borderWidth:it.live ? 1.6 : 1.1, borderOpacity:it.live ? 1 : 0.7}),
@@ -2624,7 +2626,7 @@ async function planPdfs(){
       const pl = place.get(it); if (!pl) continue; const {px, py} = pl;
       const R = pl.R, x0 = px-R-0.3, x1 = px+R+0.3, y0 = py-R-0.3, y1 = py+R+0.3, sp2 = sym.addPage([x1-x0, y1-y0]), X = v => v-x0, Y = v => v-y0, k = R/4.5;
       sp2.drawCircle({x:X(px), y:Y(py), size:R, color:rgb(1,1,1), borderColor:col, borderWidth:0.5*k, opacity:0.95});
-      const rDeg = ((e.loc.m.find(m => m.t==="pin")||{}).r)||0, th = -rDeg*Math.PI/180, a = R*1.3;   // turned on the map: turn the drawing the same way
+      const rDeg = pl.rot, th = -rDeg*Math.PI/180, a = R*1.3;   // turned the same way as the room's name on the plan
       if (rDeg) sp2.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th), X(px), Y(py)));
       for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-a/2, y:a/2, scale:a/48, borderColor:col, borderWidth:2.2} : {x:X(px)-a/2, y:Y(py)+a/2, scale:a/48, borderColor:col, borderWidth:2.2});
       if (rDeg) sp2.pushOperators(PDFLib.popGraphicsState());
@@ -2709,7 +2711,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1529";
+const PACK_VERSION = "2026-12-09-1536";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
