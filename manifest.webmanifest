@@ -28,6 +28,28 @@
  ],
  "id": "./",
  "description": "Capture FF&E and medical equipment for the PMBH Transfer Audit lists.",
+ "share_target": {
+  "action": "./share-in",
+  "method": "POST",
+  "enctype": "multipart/form-data",
+  "params": {
+   "files": [
+    {
+     "name": "files",
+     "accept": [
+      "application/json",
+      ".json",
+      "application/zip",
+      ".zip",
+      "application/pdf",
+      ".pdf",
+      "application/octet-stream",
+      "text/plain"
+     ]
+    }
+   ]
+  }
+ },
  "related_applications": [
   {
    "platform": "webapp",

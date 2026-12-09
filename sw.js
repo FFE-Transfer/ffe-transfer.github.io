@@ -15,6 +15,13 @@ self.addEventListener("activate", e => e.waitUntil((async () => {
 })()));
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
+  // files shared into the app (Android share sheet): keep them for the app, then open it
+  if (e.request.method === "POST" && u.origin === location.origin && u.pathname.endsWith("/share-in")) {
+    e.respondWith((async () => { try { const fd = await e.request.formData(), c = await caches.open("ffe-share-in"); let i = 0;
+        for (const f of fd.getAll("files")) if (f && typeof f !== "string") await c.put(new Request(new URL("share-in/"+Date.now()+"-"+(i++), self.registration.scope).href), new Response(f, {headers:{"content-type":f.type||"application/octet-stream","x-name":encodeURIComponent(f.name||"file")}}));
+      } catch(x) {}
+      return Response.redirect(new URL("./?shared=1", self.registration.scope).href, 303); })());
+    return; }
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
   const scope = new URL(self.registration.scope).pathname;
   if (!u.pathname.startsWith(scope)) return;
