@@ -280,7 +280,8 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
 }
 .card{position:relative} .card .grip{position:absolute;right:6px;bottom:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:8px;color:var(--muted);font-size:16px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none}
 .card .grip:hover{background:var(--line)} .card.lifted{transform:scale(1.02);box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:3} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
-.mapwrap{position:relative} .maptip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;background:#c46a00;color:#fff;font:700 14px var(--body);padding:5px 12px;border-radius:14px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.mapwrap{position:relative} .maptip.item{background:#173d33;border-radius:10px;padding:8px 12px;white-space:normal;max-width:320px;font-weight:500;line-height:1.35} .maptip.item b{display:block;font-size:14px;margin-bottom:2px}
+.maptip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;background:#c46a00;color:#fff;font:700 14px var(--body);padding:5px 12px;border-radius:14px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .pstrip .sph{position:relative;flex:none} .pstrip .sph img{width:84px;height:84px} .pstrip .sph button{position:absolute;top:2px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:13.5px;line-height:1;cursor:pointer}
 .pstrip .sph .mv{left:2px} .pstrip .sph .rm{right:2px}
 .pstrip .sadd{flex:none;width:84px;height:84px;border-radius:10px;border:2px dashed var(--line);background:transparent;color:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer} .pstrip .sadd span{font-size:23.5px;line-height:1} .card.droptarget{outline:3px dashed var(--accent);outline-offset:2px} body.dragphoto #list .card{transition:outline .1s}
@@ -1958,7 +1959,7 @@ const locCentre = loc => { const pin = loc.m.find(m => m.t==="pin"); if (pin) re
   return isFinite(a) ? [(a+c)/2, (b+d)/2] : null; };
 const planName = id => { const p = MAPS && MAPS.plans.find(p => p.id===id); return p ? p.short : id; };
 // Marks of assets that were deleted after export stay here, so the next batch draws on top of them (kept in backups too)
-const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", name:r.name||"", ics:r.icsCode||"", icsName:r.icsName||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
+const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", make:r.make||"", model:r.model||"", name:r.name||"", ics:r.icsCode||"", icsName:r.icsName||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
 async function arcGet(){ if (!MV_ARC) MV_ARC = (await Store.getKV("marksArc")) || []; return MV_ARC; }
 // "gone" lists: when an asset was deleted from a device, or a spot was taken off the plan, and when. They travel in the
 // phone/computer file, so a deleted asset does not come back and a spot taken off the plan stays off on the other device.
@@ -2206,7 +2207,7 @@ function renderMap(form){
       const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = Math.min(pw, pd)*0.8; ctx.drawImage(im, -z/2, -z/2, z, z); } ctx.restore(); }
     else { ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
       const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.drawImage(im, -z/2, -z/2, z, z); ctx.restore(); } }
-    if (label) { const t = String(e.id || e.serial || String(e.icsName || e.name || "").split(",")[0]).slice(0,16); if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
+    if (label) { const t = String(String(e.name || e.icsName || "").split(",")[0]).slice(0,22);   /* the item, never its asset ID (that shows when you point at it) */ if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
       ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillRect(x-w/2-4, y+R+2, w+8, 15); ctx.fillStyle = col; ctx.fillText(t, x-w/2, y+R+13); } }
     ctx.restore(); hits.push({x, y, r:real ? Math.max(R, Math.min(pw,pd)/2) : R, e});
   }
@@ -2312,7 +2313,12 @@ function renderMap(form){
       else g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx, my, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
     draw(); });
   // whole plan, with a mouse: the room under the pointer is outlined; click to work in it
-  cv.addEventListener("pointermove", e => { if (!mv.whole || pts.size || e.pointerType!=="mouse") return; const [x, y] = toWorld(vx(e), vy(e)), rc = roomAtPt(mv.p, x, y);
+  cv.addEventListener("pointermove", e => { if (pts.size || e.pointerType!=="mouse") return; const h = tapHit(vx(e), vy(e)), it = h && h.e;
+    if (it && (it.name || it.icsName)) { const r = records.find(x => x.key===it.key) || it;
+      hoverTip.replaceChildren(el("b",{text:r.name || r.icsName}), ...[["Asset ID", r.id], ["Make", r.make], ["Model", r.model], ["Serial", r.serial]].filter(([, v]) => String(v||"").trim()).map(([k, v]) => el("div",{text:k+": "+v})));
+      hoverTip.classList.add("item"); hoverTip.style.transform = "translate("+(cv.offsetLeft+e.offsetX+18)+"px,"+(cv.offsetTop+e.offsetY+12)+"px)"; hoverTip.hidden = false; return; }
+    hoverTip.classList.remove("item"); if (!mv.whole) { hoverTip.hidden = true; return; } });
+  cv.addEventListener("pointermove", e => { if (!mv.whole || pts.size || e.pointerType!=="mouse" || (hoverTip.classList.contains("item") && !hoverTip.hidden)) return; const [x, y] = toWorld(vx(e), vy(e)), rc = roomAtPt(mv.p, x, y);
     // the name rides beside the pointer as a small label (no redraw of the whole plan on every mouse move); the outline is redrawn only when the room changes
     if (rc) { hoverTip.textContent = roomLabel(rc); hoverTip.style.transform = "translate("+(cv.offsetLeft+e.offsetX+18)+"px,"+(cv.offsetTop+e.offsetY-34)+"px)"; hoverTip.hidden = false; } else hoverTip.hidden = true;
     if (rc!==mv.hover) { cv.style.cursor = rc ? "pointer" : ""; mv.hover = rc; draw(); } });
@@ -2695,7 +2701,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1230";
+const PACK_VERSION = "2026-12-09-1249";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
