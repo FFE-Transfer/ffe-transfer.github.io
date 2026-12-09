@@ -620,11 +620,11 @@ let ONLINE_OCR = false, LOOKUPS = [], PICKFILL = {}, DEFAULTS = {}, ITEM_ART = n
 let TEXT = {
   appName:"FFE Transfer List Data Capture", subtitle:"Transfer List Data Capture \u00b7 PMBH", target:"AFM", recordCol:"CSTDCRECORDIDTX",
   emptySteps:["Tap Add asset and take photos of the asset: the nameplate, the asset tag and any labels.","Check the make, model and serial that were read, then tap the asset type and room."],
-  emptyExport:"Tap Export to save the Excel, with or without photos, on this device. Copy it to your PC and paste the rows into the AFMO upload sheet.",
-  exportNote:"Export saves a working copy on this device. On your PC, copy its rows into the Asset Data Upload sheet (the AFMO .xlsm template), then validate there.",
+  emptyExport:"Tap Export to save the Excel, with or without photos, on this device. Copy it to your computer and paste the rows into the AFMO upload sheet.",
+  exportNote:"Export saves a working copy on this device. On your computer, copy its rows into the Asset Data Upload sheet (the AFMO .xlsm template), then validate there.",
   exportSteps:["Open it, copy the rows under the header on the data sheet, and paste them into row 2 of the same sheet in the AFMO template.","In the template press Ctrl-Shift-V to validate."],
   setupSteps:["Open it, copy the rows under the header on the data sheet, and paste them into row 2 of the matching Data sheet in that category's AFMO .xlsm template.","Press Ctrl-Shift-V in the template to validate, then continue the data load as usual."],
-  readme:["1. Open the AFMO {title} data load template (.xlsm) on your PC.","2. In this file, open the sheet “{sheet}” and copy every row under the header row.","3. In the template, paste them into row 2 of the sheet “{sheet}”.","4. In the template, press Ctrl-Shift-V to validate, then continue the data load as usual."]};
+  readme:["1. Open the AFMO {title} data load template (.xlsm) on your computer.","2. In this file, open the sheet “{sheet}” and copy every row under the header row.","3. In the template, paste them into row 2 of the sheet “{sheet}”.","4. In the template, press Ctrl-Shift-V to validate, then continue the data load as usual."]};
 /* Per-project settings travel inside the encrypted lists pack (pack.config), so one copy of this file serves any project. */
 function applyConfig(c){
   if (!c) return;
@@ -2720,7 +2720,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-0810";
+const PACK_VERSION = "2026-12-10-0848";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3107,7 +3107,7 @@ function renderList(){
         el("div",{class:"name",text:r.name || [r.make,r.model].filter(Boolean).join(" ") || "Unnamed asset"}),
         el("div",{class:"sub",text:[r.icsCode || r.drawnCode, [r.make,r.model].filter(Boolean).join(" "), r.serial&&"S/N "+r.serial, r.id&&"ID "+r.id].filter(Boolean).join("  ·  ")}),
         loc ? el("div",{class:"sub",text:loc}) : null,
-        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, r.draft ? el("span",{class:"chip ai",text:"Draft from photos"}) : null, r.draft && /\d{3,4}\s*(W|D|H|L)\b/i.test(r.icsName||"") ? el("span",{class:"chip warn",text:"Check the size"}) : null, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : el("span",{class:"chip good",text:"Complete"}), toAdd(r).length ? el("span",{class:"chip",style:"opacity:.8",text:"Dimensions? (optional)"}) : null, r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their phone)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
+        el("div",{style:"display:flex;gap:6px;flex-wrap:wrap;margin-top:2px"}, r.draft ? el("span",{class:"chip ai",text:"Draft from photos"}) : null, r.draft && /\d{3,4}\s*(W|D|H|L)\b/i.test(r.icsName||"") ? el("span",{class:"chip warn",text:"Check the size"}) : null, m.length ? el("span",{class:"chip bad",text:needText(r,m)}) : el("span",{class:"chip good",text:"Complete"}), toAdd(r).length ? el("span",{class:"chip",style:"opacity:.8",text:"Dimensions? (optional)"}) : null, r.roomNo ? el("span",{class:"chip",text:roomLabel(r.roomNo)}) : null, el("span",{class:"chip",text:defsOf(r).tpl.title}), r.notIcs ? el("span",{class:"chip bad",text:"Not in ICS 1.11"}) : null, notTx(r) ? el("span",{class:"chip bad",text:"Not transferrable"}) : null, r._via ? el("span",{class:"chip",text:"From "+r._via+" (photos on their device)"}) : null, outsideRoom(r) ? el("span",{class:"chip bad",text:"Outside "+r.roomNo+" on the plan"}) : null, dupOf(r) ? el("span",{class:"chip bad",text:"Same "+dupOf(r).why+" as "+dupOf(r).n}) : null, ...[...new Set(lkFlags(r).map(x=>x.chip).filter(Boolean))].map(t => el("span",{class:"chip bad",text:t})))),
       el("div",{class:"num",text:String(i+1).padStart(3,"0")}));
     if (!selecting && !q.length) { const grip = el("span",{class:"grip",title:"Drag to move it up or down","aria-hidden":"true",text:"⋮⋮"}); card.append(grip);
       grip.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); });
@@ -3815,7 +3815,7 @@ async function readDevice(){
   const forKey = cur.key, first = !ocrP, photos = byTag(cur.photos).slice(0,8), gen = ++readGen;
   readBusy = forKey; readBeat = Date.now(); saveDraft();
   const gone = () => !cur || cur.key!==forKey || gen!==readGen;   // left this asset, or a newer read took over
-  setAi({busy:true,msg: first ? "Getting the on-phone reader ready. The first time takes a little longer…" : "Reading on this device…"});
+  setAi({busy:true,msg: first ? "Getting the on-device reader ready. The first time takes a little longer…" : "Reading on this device…"});
   try {
     const [w, dict] = await Promise.all([getOcr(), getDict()]);
     const merged = {unclear:[]}, texts = [], todo = photos.filter(p => !ocrCache.has(Store.pkey(p)));
@@ -3871,7 +3871,7 @@ async function readDevice(){
   } catch(e) {
     if (gen===readGen) readBusy = null;
     ocrProgress = null;
-    if (!gone()) setAi({bad:true, retry:true, online:true, msg:"The on-phone reader could not start in this view."});
+    if (!gone()) setAi({bad:true, retry:true, online:true, msg:"The on-device reader could not start in this view."});
   }
 }
 
@@ -4191,7 +4191,7 @@ async function doExport(kind, btn, status){
     }
     status.textContent = "";
     await saveFile(name, blob);
-    status.textContent = "Saved on this device (usually the Downloads folder) as “"+name+"”."+(lost ? " "+lost+" photo(s) could not be fetched and are missing from the ZIP." : "")+(noPlans ? " The AFM plans could not be drawn; use Save AFM plans (PDF)." : "")+" Copy it to your PC, then paste its rows into the AFMO upload sheet.";
+    status.textContent = "Saved on this device (usually the Downloads folder) as “"+name+"”."+(lost ? " "+lost+" photo(s) could not be fetched and are missing from the ZIP." : "")+(noPlans ? " The AFM plans could not be drawn; use Save AFM plans (PDF)." : "")+" Copy it to your computer, then paste its rows into the AFMO upload sheet.";
   } catch(e) {
     const code = e && e.code;
     status.textContent = code==="declined" ? "" : code==="lib" ? "The Excel library did not load. Check your connection and reload the page." : code==="rate_limited" ? "A save prompt is already open. Answer it, then try again." : "The file could not be saved. Try again.";
@@ -4204,12 +4204,12 @@ function openExport(){
       body.append(el("label",{class:"banner",style:"margin:0 0 10px;display:flex;gap:10px;align-items:center;cursor:pointer"}, cb,
         el("span",{text: nd+" draft item"+(nd>1?"s":"")+" from room photos "+(nd>1?"are":"is")+(EXPORT_DRAFTS ? " included. Untick to leave them out." : " left out, because they are not confirmed yet. Tick to include them.")}))); }
     if (!records.filter(isMine).length) return body.append(el("p",{text: records.length ? "None of these assets were captured with your code, so there is nothing of yours to export." : "Add at least one asset first.",style:"margin:0"}));
-    { const others = records.length - records.filter(isMine).length; body.append(el("p",{class:"note",style:"margin:0 0 8px",text:"Exports only your items: "+records.filter(isMine).length+(whoAmI() ? " captured as "+whoAmI() : "")+", from all your phones and computers that you have brought in here."+(others ? " "+others+" item(s) from other people are left out." : "")})); }
+    { const others = records.length - records.filter(isMine).length; body.append(el("p",{class:"note",style:"margin:0 0 8px",text:"Exports only your items: "+records.filter(isMine).length+(whoAmI() ? " captured as "+whoAmI() : "")+", from all your devices that you have brought in here."+(others ? " "+others+" item(s) from other people are left out." : "")})); }
     const need = records.filter(r=>isMine(r) && missing(r).length).length, nPhotos = records.filter(isMine).reduce((n,r)=>n+(r.photos||[]).length,0);
     const status = el("div",{class:"note",role:"status"});
     body.append(el("div",{class:"warnbox"}, el("b",{text:"This is not the final upload file"}),
       el("p",{text:TEXT.exportNote})),
-      el("ol",{class:"steps"}, el("li",{text:"Save the file on this device."}), el("li",{text:"Copy it to your PC: USB cable, or however you normally move files from this device."}),
+      el("ol",{class:"steps"}, el("li",{text:"Save the file on this device."}), el("li",{text:"Copy it to your computer: USB cable, or however you normally move files from this device."}),
         ...TEXT.exportSteps.map(t => el("li",{text:t}))));
     if (need) body.append(el("div",{class:"banner",style:"margin:0",text:need+" of "+records.length+" assets are missing required answers. The template will flag them when you validate."}));
     const b1 = el("button",{type:"button",class:"btn primary block",text:"Save Excel and photos (ZIP)"}), b2 = el("button",{type:"button",class:"btn block",text:"Save Excel only"});
@@ -4221,7 +4221,7 @@ function openExport(){
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per "+(TEXT.tplLabel||"asset category").toLowerCase()+", in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
-      el("div",{class:"opt"}, el("h3",{text:"Clear the list"}), el("p",{text:"Once the file is safely on your PC, remove these assets and photos from this device to start the next batch."}),
+      el("div",{class:"opt"}, el("h3",{text:"Clear the list"}), el("p",{text:"Once the file is safely on your computer, remove these assets and photos from this device to start the next batch."}),
         el("button",{type:"button",class:"btn danger block",text:"Delete all "+records.length+" assets",onclick:async()=>{ close(); if (!(await confirmSheet("Delete all assets?","All "+records.length+" assets and their photos are removed for good. Do this only after the export is saved.","Delete all",true))) return;
           await arcAdd(records); const left = []; for (const r of records) { try { await Store.del(r.key); (r.photos||[]).forEach(p=>Store.delPhoto(p)); } catch(e) { left.push(r); } }
           records = left; renderList(); toast(left.length ? left.length+" assets could not be deleted. Try again." : "List cleared."); }})));
@@ -4332,7 +4332,7 @@ async function doRestore(file, status, quiet){
       if (have && String(have.updatedAt||"") >= String(c.updatedAt||"")) { kept++; continue; }
       if (data.kind==="plan") {   // a shared-plan update has no photos: keep the photos this device has
         const r = Object.assign({}, c, {photos: have ? (have.photos||[]) : []}); delete r.photoFiles;
-        const me = whoAmI(), from = c._via || data.by || "another phone";
+        const me = whoAmI(), from = c._via || data.by || "another device";
         if ((!have || have._via) && !(me && from===me && !c._via)) {   // another person's item: on the plan only, not in your list
           const m = othersMark(c, from); if (m && await arcMerge([m]).catch(()=>0)) added++;
           if (have) { try { await Store.del(have.key); } catch(e) {} records = records.filter(x => x.key!==have.key); } continue; }
@@ -4358,10 +4358,10 @@ const kvSet = (k, v) => { try { localStorage.setItem(NS+k, JSON.stringify(v)); }
 const PLAN_FOLDER = "OneDrive - NSW Health Department \\ PMBH Redevelopment Project - General \\ PMBH Planning \\ FFE Working Group \\ FFE Plan", PLAN_FOLDER_SHORT = "FFE Working Group \\ FFE Plan";
 // a shared-plan update: every item's details and spots on the plans (no photos). Also carried inside each AFM plan PDF, so the PDF can be brought into another device.
 async function planJson(){ return JSON.stringify(await planData()); }
-const planFileName = () => "Shared plan - "+winSafe(whoAmI() || "phone",30)+".json";   // one file per person, replaced each time
+const planFileName = () => "Shared plan - "+winSafe(whoAmI() || "device",30)+".json";   // one file per person, replaced each time
 async function planZip(){ const zip = new JSZip(); zip.file("backup.json", await planJson()); return zip; }
 async function planData(){ const recs = records.map(r => { const c = JSON.parse(JSON.stringify(r)); delete c.photos; return c; });
-  return {app:TEXT.appName, ns:NS, kind:"plan", made:new Date().toISOString(), by:whoAmI() || "phone", records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
+  return {app:TEXT.appName, ns:NS, kind:"plan", made:new Date().toISOString(), by:whoAmI() || "device", records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
 /* On a computer (Chrome or Edge), the OneDrive folder synced to the computer can be linked once: Sync then writes your file into it
    and brings in everyone else's, with no saving or uploading by hand. Phones keep the Send / Get buttons. */
 let PLAN_DIR = null;
@@ -4380,7 +4380,7 @@ async function syncPlanFolder(status){
   if (status) status.textContent += " Your updates are in the folder as “"+mine+"”."; }
 async function sendPlanUpdate(status){
   if (typeof JSZip==="undefined") return toast("Reload the app and try again.");
-  const who = whoAmI() || "phone", blob = new Blob([await planJson()], {type:"application/json"});
+  const who = whoAmI() || "device", blob = new Blob([await planJson()], {type:"application/json"});
   const name = planFileName(), file = new File([blob], name, {type:"application/json"});
   if (PLAN_DIR || await planDir()) { try { await syncPlanFolder(status); return; } catch(e) {} }   // computer with the folder linked: straight into it
   try { if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:name});
@@ -4415,12 +4415,12 @@ function sharedPlanCard(after){
     el("button",{type:"button",class:"btn "+(canLinkFolder() ? "" : "primary ")+"block",text:"Send my updates to the shared folder",onclick:()=>sendPlanUpdate(status)}),
     el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Get everyone's updates (their .json files, or AFM plan PDFs)",onclick:()=>inp.click()}), inp,
     el("details",{style:"margin-top:8px"}, el("summary",{text:"How"}), el("ol",{class:"steps",style:"margin-top:8px"},
-      el("li",{text:"The folder is "+PLAN_FOLDER+". Have the OneDrive app on the phone, signed in with your NSW Health account. On the phone, the folder is under Shared libraries (or Teams), in PMBH Redevelopment Project, Documents, General, PMBH Planning, FFE Working Group, FFE Plan."}),
+      el("li",{text:"The folder is "+PLAN_FOLDER+". On a computer, it is in OneDrive in File Explorer. On a phone, have the OneDrive app signed in with your NSW Health account; the folder is under Shared libraries (or Teams), in PMBH Redevelopment Project, Documents, General, PMBH Planning, FFE Working Group, FFE Plan."}),
       el("li",{text:"Send my updates: choose OneDrive in the list, go to the FFE Plan folder, then Upload."}),
       el("li",{text:"Get everyone's updates on Android: open the OneDrive app, go to the FFE Plan folder, press and hold a file, tick all the files, tap Share and choose FFE Transfer (the app has to be on the home screen). Or in OneDrive choose Download, then here tap Get everyone's updates and pick them from Downloads."}),
       el("li",{text:"On iPhone: tap Get everyone's updates, then Browse, OneDrive, the FFE Plan folder, and select all the files. Files already brought in are skipped."}),
       el("li",{text:"An AFM plan PDF saved from this app works too: choose it in Get everyone's updates, and every item in it (all floors) comes in with its spot and details, so you can carry on where that person stopped."}),
-      el("li",{text:"Each item keeps its newest version. Photos stay on the phone that took them; the plan spots and details are shared."}))),
+      el("li",{text:"Each item keeps its newest version. Photos stay on the device that took them; the plan spots and details are shared."}))),
     el("p",{class:"note",text:[sent ? "Last sent: "+sent.slice(0,16).replace("T"," ")+"." : "Not sent yet.", got ? "Last got: "+got.slice(0,16).replace("T"," ")+"." : ""].filter(Boolean).join(" ")}),
     status);
 }
@@ -4433,7 +4433,7 @@ function backupCard(){
   const status = el("div",{class:"note",role:"status"}), n = notBackedUp(), t = lastBackup();
   const b = el("button",{type:"button",class:"btn primary block",text:"Back up now"}); b.onclick = () => doBackup(b, status);
   const inp = el("input",{type:"file",accept:".zip,application/zip",hidden:true}); inp.onchange = () => { const f = inp.files[0]; inp.value = ""; if (f) doRestore(f, status); };
-  return el("div",{class:"opt"}, el("h3",{text:"Backup, and phone ↔ computer"}),
+  return el("div",{class:"opt"}, el("h3",{text:"Backup, and moving between devices"}),
     el("p",{text:"Back up now saves every asset, photo and spot on the plans in one file (usually in Downloads). Removing the app does not remove that file."}),
     el("details",{}, el("summary",{text:"Work on the plans on a computer"}), el("ol",{class:"steps",style:"margin-top:8px"},
       el("li",{text:"On the phone, tap Back up now. Copy the file to the computer."}),
@@ -4452,11 +4452,11 @@ function openHelp(){
       ...(whoAmI() ? [el("p",{class:"note",text:"Unlocked as "+whoAmI()+". New assets are marked as captured by "+whoAmI()+"."})] : []),
       installCard(), sharedPlanCard(), backupCard(), photoReadCard(), await bioCard(),
       el("div",{class:"opt"}, el("h3",{text:"Where your work is kept"}),
-        el("p",{text:"Assets and photos are stored on this device only, inside this app. "+("Photos are read on this device. Nothing leaves the phone unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
+        el("p",{text:"Assets and photos are stored on this device only, inside this app. "+("Photos are read on this device. Nothing leaves the device unless you copy an export or a backup off it.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
       el("div",{class:"opt"}, el("h3",{text:"Getting the data into "+TEXT.target}),
         el("ol",{class:"steps"},
           el("li",{text:"Tap Export and save the file on this device. It is a working copy, not the final upload file."}),
-          el("li",{text:"Copy it to your PC."}),
+          el("li",{text:"Copy it to your computer."}),
           ...TEXT.setupSteps.map(t => el("li",{text:t})))),
       el("div",{class:"note",text:"Version "+APP_VERSION+". Updates arrive by themselves the next time the app is opened with signal. Nothing needs reinstalling."}));
   });
@@ -4555,7 +4555,7 @@ async function bioCard(){
   const card = el("div",{class:"opt"}, el("h3",{text:"Fingerprint lock"}));
   if (!(await bioSupported())) { card.append(el("p",{text:"This device or browser does not offer fingerprint or face unlock to apps. You can still use the app as normal."})); return card; }
   const on = !!bioId();
-  card.append(el("p",{text: on ? "On. The app asks for your fingerprint (or face, or phone PIN) when it opens, and again after 5 minutes away." : "Ask for your fingerprint (or face, or phone PIN) each time the app opens. Your saved assets stay on this device either way."}));
+  card.append(el("p",{text: on ? "On. The app asks for your fingerprint (or face, or device PIN) when it opens, and again after 5 minutes away." : "Ask for your fingerprint (or face, or device PIN) each time the app opens. Your saved assets stay on this device either way."}));
   const btn = el("button",{type:"button",class:"btn block"+(on?"":" primary"),text:on ? "Turn fingerprint lock off" : "Turn fingerprint lock on"});
   btn.onclick = async () => { btn.disabled = true;
     try {
@@ -4586,7 +4586,7 @@ async function boot(){
 async function maybeBioOffer(){
   try { if (bioId() || localStorage.getItem(NS+"bioAsked") || $("sheets").children.length || !(await bioSupported())) return; localStorage.setItem(NS+"bioAsked","1"); } catch(e) { return; }
   openSheet("Open with your fingerprint?", (body, close) => {
-    body.append(el("p",{style:"margin:0",text:"Ask for your fingerprint (or face, or phone PIN) each time the app opens, and again after 5 minutes away. Your saved assets stay on this device either way. You can change this any time in Setup."}));
+    body.append(el("p",{style:"margin:0",text:"Ask for your fingerprint (or face, or device PIN) each time the app opens, and again after 5 minutes away. Your saved assets stay on this device either way. You can change this any time in Setup."}));
     const b = el("button",{type:"button",class:"btn primary block",text:"Turn on fingerprint lock"});
     b.onclick = async () => { b.disabled = true; try { await bioEnable(); bioOk = true; toast("Fingerprint lock is on."); close(); } catch(e) { toast(e && e.name==="NotAllowedError" ? "Cancelled. Nothing was changed." : "This device could not set up the fingerprint lock."); b.disabled = false; } };
     body.append(b, el("button",{type:"button",class:"btn block",text:"Not now",onclick:close}));
