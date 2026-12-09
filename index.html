@@ -2113,13 +2113,13 @@ function renderMap(form){
     panel.append(el("button",{type:"button",class:"btn primary block",style:"margin:0 0 10px",onclick:donePlacing}, "Done placing: show the room list")); }
   const others = el("input",{type:"checkbox",checked:mv.others}); others.onchange = () => { mv.others = others.checked; draw(); };
   const imp = el("input",{type:"file",accept:".pdf,.json,application/pdf,application/json",hidden:true});
-  imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { importMarks.gone = 0; const n = await importMarks(f); const g = importMarks.gone||0;
-      toast([n ? n+" earlier mark(s) added to the plans." : "", g ? g+" removed (deleted in that PDF)." : "", !n && !g ? "No new marks in that file." : ""].filter(Boolean).join(" ")); draw(); } catch(e) { toast("That file has no marks from this app."); } };
+  imp.onchange = async () => { const f = imp.files[0]; imp.value = ""; if (!f) return; try { importMarks.gone = 0; importMarks.plan = null; const n = await importMarks(f); const g = importMarks.gone||0;
+      const pl = importMarks.plan; importMarks.plan = null; toast([pl ? (pl.added ? pl.added+" item(s) brought in or updated, with their details. Carry on from there." : "Everything in that PDF is already here.") : n ? n+" earlier mark(s) added to the plans." : "", g ? g+" removed (deleted in that PDF)." : "", !n && !g && !pl ? "No new marks in that file." : ""].filter(Boolean).join(" ")); draw(); } catch(e) { toast("That file has no marks from this app."); } };
   prev.firstChild.textContent = "Open "+planName(mv.p)+" full screen";
   panel.append(plans, status, wrap,
     el("div",{class:"row2",style:"margin-top:10px;align-items:center"}, room, dl, el("button",{type:"button",class:"btn",style:"flex:0 0 auto",onclick:goRoom}, "Go to room")), pinHere,
     el("label",{class:"mapchk"}, others, el("span",{text:"Show other assets, and marks from earlier batches"})),
-    el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Bring in marks from a plan PDF"), imp);
+    el("button",{type:"button",class:"linkbtn",onclick:()=>imp.click()}, "Carry on from an AFM plan PDF"), imp);
 
   const ctx = cv.getContext("2d"); let P = null, raf = 0, flash = null, cw = 0, ch = 0, PW = 0, PH = 0, dpr = 1;
   mv.rot = ((+kvGet("planrot:"+mv.p, 0))||0) % 4;   // each plan remembers which way up you like it
@@ -2593,7 +2593,7 @@ async function planPdfs(){
     if (!loc && !(r.loc && r.loc.off)) { const s = roomSpot(r.roomNo); if (s) { loc = {p:s.p, m:[{t:"pin",x:s.x,y:s.y,auto:1}]}; room = true; } }
     if (loc) items.push({e:arcEntry(Object.assign({}, r, {loc})), n:String(i+1).padStart(3,"0"), live:true, room}); });
   (await arcGet()).filter(a => !keys.has(a.key) && !(a.id && ids.has(lkNorm(a.id))) && a.loc && a.loc.m && a.loc.m.length).forEach((a,i) => items.push({e:a, n:"E"+(i+1), live:false}));
-  const out = [];
+  const out = []; let planB64 = ""; try { planB64 = await (await planZip()).generateAsync({type:"base64", compression:"DEFLATE"}); } catch(e) {}
   for (const p of MAPS.plans) {
     const on = items.filter(it => it.e.loc.p===p.id); if (!on.length) continue;
     const doc = await PDFDocument.load(await Maps.file(p.id,"pdf")), page = doc.getPage(0), {width:PW, height:PH} = page.getSize();
@@ -2660,6 +2660,7 @@ async function planPdfs(){
     doc.setTitle(pdfSafe(TEXT.appName+" - "+p.short+" - item locations")); doc.setSubject("Tentative FF&E and equipment locations on the AFM plan");
     doc.setKeywords(on.map(it => pdfSafe(it.e.id || it.e.serial)).filter(Boolean)); doc.setCreator(pdfSafe(TEXT.appName)); doc.setModificationDate(new Date());
     doc.getInfoDict().set(PDFName.of("FFEMarks"), PDFHexString.fromText(JSON.stringify(on.map(it => it.e))));
+    if (planB64) doc.getInfoDict().set(PDFName.of("FFEPlan"), PDFLib.PDFString.of(planB64));   // the whole shared plan: bring this PDF into another device to carry on
     out.push({name:"AFM "+p.short+" - item locations "+today()+".pdf", bytes:await doc.save(), n:on.length});
   }
   return out;
@@ -2669,6 +2670,8 @@ async function importMarks(file){
   if (/\.pdf$/i.test(file.name) || file.type==="application/pdf") { await loadPdfLib();
     const doc = await PDFLib.PDFDocument.load(await file.arrayBuffer(), {updateMetadata:false}), v = doc.getInfoDict().lookup(PDFLib.PDFName.of("FFEMarks"));
     if (!v) throw 0; list = JSON.parse(v.decodeText());
+    const pz = doc.getInfoDict().lookup(PDFLib.PDFName.of("FFEPlan"));
+    if (pz && typeof JSZip!=="undefined") { const z = await JSZip.loadAsync(pz.decodeText(), {base64:true}); importMarks.plan = await doRestore(new Blob([await z.generateAsync({type:"uint8array"})]), null, true); }
     const present = new Set(); for (const pg of doc.getPages()) { const an = pg.node.Annots(); if (!an) continue;
       for (let i=0;i<an.size();i++) { const d = an.lookup(i); const nm = d && d.get && d.get(PDFLib.PDFName.of("NM")); if (nm && nm.decodeText) present.add(nm.decodeText()); } }
     const gone = list.filter(e => e && !present.has(e.key)).map(e => e.key); list = list.filter(e => e && present.has(e.key));
@@ -2711,7 +2714,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1541";
+const PACK_VERSION = "2026-12-09-1548";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4343,11 +4346,13 @@ async function doRestore(file, status, quiet){
 const kvGet = (k, d) => { try { return JSON.parse(localStorage.getItem(NS+k) || "null") ?? d; } catch(e) { return d; } };
 const kvSet = (k, v) => { try { localStorage.setItem(NS+k, JSON.stringify(v)); } catch(e) {} };
 const PLAN_FOLDER = "OneDrive - NSW Health Department \\ PMBH Redevelopment Project - General \\ PMBH Planning \\ FFE Working Group \\ FFE Plan", PLAN_FOLDER_SHORT = "FFE Working Group \\ FFE Plan";
+// a shared-plan update: every item's details and spots on the plans (no photos). Also carried inside each AFM plan PDF, so the PDF can be brought into another device.
+async function planZip(){ const recs = records.map(r => { const c = JSON.parse(JSON.stringify(r)); delete c.photos; return c; });
+  const zip = new JSZip(); zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, kind:"plan", made:new Date().toISOString(), by:whoAmI() || "phone", records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}));
+  return zip; }
 async function sendPlanUpdate(status){
   if (typeof JSZip==="undefined") return toast("Reload the app and try again.");
-  const recs = records.map(r => { const c = JSON.parse(JSON.stringify(r)); delete c.photos; return c; });
-  const zip = new JSZip(), who = whoAmI() || "phone";
-  zip.file("backup.json", JSON.stringify({app:TEXT.appName, ns:NS, kind:"plan", made:new Date().toISOString(), by:who, records:recs, marks:await arcGet().catch(()=>[]), gone:{assets:await goneGet("assets"), marks:await goneGet("marks")}, scales:SCALES}));
+  const zip = await planZip(), who = whoAmI() || "phone";
   const blob = await zip.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/zip"});
   const name = "Shared plan - "+winSafe(who,30)+" - "+today()+" "+new Date().toTimeString().slice(0,8).replace(/:/g,"")+".zip";
   const file = new File([blob], name, {type:"application/zip"});
@@ -4360,7 +4365,10 @@ async function getPlanUpdates(files, status){
   const done = kvGet("plangot", {}); let n = 0, items = 0, offs = 0, bad = 0, same = 0;
   for (const f of files) { const id = f.name+"|"+f.size+"|"+f.lastModified; if (done[id]) { same++; continue; }
     if (status) status.textContent = "Bringing in "+f.name+"…";
-    const r = await doRestore(f, null, true); if (!r) { bad++; continue; } done[id] = Date.now(); n++; items += r.added; offs += r.offs; }
+    let r = null;
+    if (/\.pdf$/i.test(f.name) || f.type==="application/pdf") { try { importMarks.plan = null; importMarks.gone = 0; const m = await importMarks(f); r = importMarks.plan ? {added:importMarks.plan.added + m, offs:(importMarks.plan.offs||0) + (importMarks.gone||0)} : {added:m, offs:importMarks.gone||0}; } catch(e) { r = null; } }
+    else r = await doRestore(f, null, true);
+    if (!r) { bad++; continue; } done[id] = Date.now(); n++; items += r.added; offs += r.offs; }
   kvSet("plangot", done); kvSet("plangotat", new Date().toISOString()); renderList();
   if (status) status.textContent = (n ? n+" update file(s) brought in: "+items+" item(s) new or changed"+(offs?", "+offs+" taken off the plan":"")+"." : "Nothing new.")+(same?" "+same+" file(s) were already brought in.":"")+(bad?" "+bad+" file(s) were not from this app.":"");
 }
@@ -4368,16 +4376,17 @@ async function getPlanUpdates(files, status){
 function openSharedPlan(){ openSheet("Shared plan", body => body.append(sharedPlanCard(() => { renderList(); if (MV && cur) renderForm(); }))); }
 function sharedPlanCard(after){
   const status = el("div",{class:"note",role:"status"}), sent = kvGet("plansent",""), got = kvGet("plangotat","");
-  const inp = el("input",{type:"file",accept:".zip,application/zip",multiple:true,hidden:true});
+  const inp = el("input",{type:"file",accept:".zip,.pdf,application/zip,application/pdf",multiple:true,hidden:true});
   inp.onchange = async () => { const fs = [...inp.files]; inp.value = ""; if (fs.length) { await getPlanUpdates(fs, status); if (after) after(); } };
   return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
     el("p",{text:"Everyone works on the same plan through one shared folder: "+PLAN_FOLDER_SHORT+". Two people can do different rooms at the same time."}),
     el("button",{type:"button",class:"btn primary block",text:"Send my updates to the shared folder",onclick:()=>sendPlanUpdate(status)}),
-    el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Get everyone's updates",onclick:()=>inp.click()}), inp,
+    el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Get everyone's updates (update files or AFM plan PDFs)",onclick:()=>inp.click()}), inp,
     el("details",{style:"margin-top:8px"}, el("summary",{text:"How"}), el("ol",{class:"steps",style:"margin-top:8px"},
       el("li",{text:"The folder is "+PLAN_FOLDER+". Have the OneDrive app on the phone, signed in with your NSW Health account. On the phone, the folder is under Shared libraries (or Teams), in PMBH Redevelopment Project, Documents, General, PMBH Planning, FFE Working Group, FFE Plan."}),
       el("li",{text:"Send my updates: choose OneDrive in the list, go to the FFE Plan folder, then Upload."}),
       el("li",{text:"Get everyone's updates: tap Browse or the menu, choose OneDrive, open the FFE Plan folder and select all the files. Files already brought in are skipped."}),
+      el("li",{text:"An AFM plan PDF saved from this app works too: choose it in Get everyone's updates, and every item in it (all floors) comes in with its spot and details, so you can carry on where that person stopped."}),
       el("li",{text:"Each item keeps its newest version. Photos stay on the phone that took them; the plan spots and details are shared."}))),
     el("p",{class:"note",text:[sent ? "Last sent: "+sent.slice(0,16).replace("T"," ")+"." : "Not sent yet.", got ? "Last got: "+got.slice(0,16).replace("T"," ")+"." : ""].filter(Boolean).join(" ")}),
     status);
