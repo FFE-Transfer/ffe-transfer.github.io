@@ -2631,16 +2631,16 @@ async function planPdfs(){
       for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-a/2, y:a/2, scale:a/48, borderColor:col, borderWidth:2.2} : {x:X(px)-a/2, y:Y(py)+a/2, scale:a/48, borderColor:col, borderWidth:2.2});
       if (rDeg) sp2.pushOperators(PDFLib.popGraphicsState());
       // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
-      const note = pdfSafe(["No. "+it.n+"  "+(e.icsName || e.name || "-"), e.id && "Asset ID: "+e.id, e.make && "Make: "+e.make, e.model && "Model: "+e.model, e.serial && "Serial: "+e.serial, "dRofus code: "+(e.ics||"-"), "Room: "+(e.room||"-"),
-        it.room ? "Placed at the room number" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
-      jobs.push({page, rect:[x0, y0, x1, y1], R, note, e, col, px, py, title:pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset")});
+      const nm = e.name || e.icsName || "Item", mm = [e.make, e.model].filter(v => v && !/^(nil|n\/a|-)$/i.test(String(v).trim())).join(" ");
+      const note = pdfSafe([nm, e.id && "Asset ID: "+e.id, mm && "Make and model: "+mm, e.serial && "Serial: "+e.serial].filter(Boolean).join("\n"));
+      jobs.push({page, rect:[x0, y0, x1, y1], R, note, e, col, px, py, title:pdfSafe(e.name || e.icsName || "Item")});
     }
     // each icon is drawn on the plan, with a comment on its middle that holds the details (hover or tap)
     if (jobs.length) { const embs = await doc.embedPdf(await sym.save(), jobs.map((_,i) => i));   // saved first so its fonts go along
       const blank = doc.context.register(doc.context.stream("", {Type:"XObject", Subtype:"Form", BBox:[0,0,1,1]}));
       jobs.forEach((j,i) => { const aRef = doc.context.nextRef(), pRef = doc.context.nextRef(), c = j.col, h = j.R*0.3;
         j.page.drawPage(embs[i], {x:j.rect[0], y:j.rect[1]});   // the icon is part of the drawing; its comment sits on the middle of it, so the reader's comment mark lands on the icon
-        doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Square", Rect:[j.px-h, j.py-h, j.px+h, j.py+h], Contents:PDFHexString.fromText(j.note), T:PDFHexString.fromText(j.title), Subj:PDFHexString.fromText(pdfSafe(j.e.icsName || j.e.name || "Asset")),
+        doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Square", Rect:[j.px-h, j.py-h, j.px+h, j.py+h], Contents:PDFHexString.fromText(j.note), T:PDFHexString.fromText(j.title), Subj:PDFHexString.fromText(pdfSafe(j.e.name || j.e.icsName || "Item")),
           NM:PDFHexString.fromText(j.e.key), C:[c.red, c.green, c.blue], BS:{W:0}, F:4, AP:{N:blank}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(j.e.at||""))}));
         doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+8, j.py-40, j.px+178, j.py+40], Parent:aRef, Open:false, F:28}));
         j.page.node.addAnnot(aRef); j.page.node.addAnnot(pRef); }); }
@@ -2711,7 +2711,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1536";
+const PACK_VERSION = "2026-12-09-1541";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
