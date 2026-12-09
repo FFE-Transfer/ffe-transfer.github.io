@@ -2746,7 +2746,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1023";
+const PACK_VERSION = "2026-12-10-1029";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4241,9 +4241,9 @@ async function doExportAll(btn, status, withPhotos){
     const {out, dups, people} = await everyoneList(); if (!out.length) { status.textContent = "Nothing to export yet."; return; }
     let blob, name, lost = 0, noPlans = false; const used = (() => { const k = records; records = out; try { return usedTemplates(); } finally { records = k; } })();
     const book = (t, ph) => { const k = records; EXPORT_ALL = true; records = out; try { return buildWorkbook(t, ph); } finally { records = k; EXPORT_ALL = false; } };   // only for the moment of building: nothing else may see the swapped list
-    if (!withPhotos && used.length===1) { blob = book(used[0], false); name = xlsxName(used[0]).replace(/\.xlsx$/i, " - everyone.xlsx"); }
-    else { const zip = new JSZip(), top = TEXT.appName+" "+today()+" everyone/";
-      for (const t of used) zip.file(top+xlsxName(t).replace(/\.xlsx$/i, " - everyone.xlsx"), book(t, !!withPhotos));
+    if (!withPhotos && used.length===1) { blob = book(used[0], false); name = xlsxName(used[0]); }
+    else { const zip = new JSZip(), top = TEXT.appName+" "+today()+"/";
+      for (const t of used) zip.file(top+xlsxName(t), book(t, !!withPhotos));
       if (withPhotos) { const total = out.reduce((n, e) => n+(e.photos||[]).filter(p => !p.evidence).length, 0); let done = 0;
         for (let i=0; i<out.length; i++) { const e = out[i], names = photoNames(e, i);
           for (let k=0; k<names.length; k++) { const p = e.photos[k]; if (p.evidence) continue; status.textContent = "Collecting photo "+(++done)+" of "+total+"…";
@@ -4257,7 +4257,7 @@ async function doExportAll(btn, status, withPhotos){
             zip.file(top+"Photos/"+roomDir(rc)+"/"+winSafe(rc,20)+" room photo "+(++k)+".jpg", (await within(stampPhoto(b, {roomNo:rc}, p, () => {}), 15000)) || b); } }
         status.textContent = "Making the plan page…"; try { const f = await within(planHtml(), 90000); if (f) zip.file(top+f.name, f.text); else noPlans = true; } catch(e) { noPlans = true; } }
       status.textContent = "Packing…";
-      blob = await zip.generateAsync({type:"blob", compression:withPhotos ? "STORE" : "DEFLATE", mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - everyone - "+(withPhotos ? "with photos" : "Excel")+".zip"; }
+      blob = await zip.generateAsync({type:"blob", compression:withPhotos ? "STORE" : "DEFLATE", mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - "+(withPhotos ? "with photos" : "Excel")+".zip"; }
     await saveFile(name, blob);
     const dn = dups.slice(0, 8).map(d => (d.e.id || d.e.serial)+" ("+(d.e.roomNo||"?")+" by "+d.who+"; kept "+(d.kept.e.roomNo||"?")+" by "+d.kept.who+")").join("; ");
     status.textContent = "Saved “"+name+"”: "+out.length+" item(s) from "+people+" "+(people===1?"person or device":"people or devices")+"."+(dups.length ? " "+dups.length+" duplicate(s) left out, the newer one kept: "+dn+(dups.length>8?"…":"")+"." : " No duplicates found.")+(lost ? " "+lost+" photo(s) are not in the shared plan yet (still going up from that device) and are missing." : "")+(noPlans ? " The plan page could not be made." : ""); addSendBtn(status);
@@ -4297,7 +4297,33 @@ async function doExport(kind, btn, status){
     status.textContent = code==="declined" ? "" : code==="lib" ? "The Excel library did not load. Check your connection and reload the page." : code==="rate_limited" ? "A save prompt is already open. Answer it, then try again." : "The file could not be saved. Try again.";
   } finally { btn.disabled = false; btn.textContent = label; }
 }
-function openExport(){
+function openExport(){ if (SYNC) return openMasterExport(); return openOwnExport(); }
+// with the shared plan there is one master list: whatever anyone adds is in it, like the responses sheet of a form
+function openMasterExport(){
+  openSheet("Export", (body, close) => {
+    const nd = records.filter(r => isMineAny(r) && r.draft).length;
+    if (nd) { const cb = el("input",{type:"checkbox",style:"width:24px;height:24px",checked:EXPORT_DRAFTS,onchange:()=>{ EXPORT_DRAFTS = cb.checked; close(); openExport(); }});
+      body.append(el("label",{class:"banner",style:"margin:0 0 10px;display:flex;gap:10px;align-items:center;cursor:pointer"}, cb,
+        el("span",{text: nd+" draft item"+(nd>1?"s":"")+" from room photos "+(nd>1?"are":"is")+(EXPORT_DRAFTS ? " included. Untick to leave them out." : " left out, because they are not confirmed yet. Tick to include them.")}))); }
+    const status = el("div",{class:"note",role:"status"}), info = el("p",{class:"note",style:"margin:0 0 8px",text:"The master list: everything everyone has added, newest copy of each item, the same asset only once."});
+    everyoneList().then(x => { info.textContent = "The master list: "+x.out.length+" item"+(x.out.length===1?"":"s")+" from "+x.people+" "+(x.people===1?"person or device":"people or devices")+(x.dups.length ? ", "+x.dups.length+" duplicate"+(x.dups.length>1?"s":"")+" left out" : "")+". It updates from the shared plan each time you save."; }).catch(()=>{});
+    body.append(info);
+    const need = records.filter(r=>isMine(r) && missing(r).length).length, nc = records.filter(r => isMine(r) && r.checkCopy).length;
+    if (need) body.append(el("div",{class:"banner",style:"margin:0 0 8px",text:need+" of your items are missing required answers. The template will flag them when you validate."}));
+    if (nc) body.append(el("div",{class:"banner",style:"margin:0 0 8px",text:nc+" of your copied items are not checked yet (marked “Copy: check it”). Open and save each one."}));
+    const b1 = el("button",{type:"button",class:"btn primary block",text:"Save Excel and photos (ZIP)"}), b2 = el("button",{type:"button",class:"btn block",text:"Save Excel only"});
+    b1.onclick = () => doExportAll(b1, status, true); b2.onclick = () => doExportAll(b2, status, false);
+    body.append(
+      el("div",{class:"opt"}, el("h3",{text:"Excel and photos"}), el("p",{text:"One ZIP file:"}),
+        el("pre",{class:"tree",text:"├─ Excel (everyone's items)\n"+(MAPS ? "├─ AFM plans - item locations (HTML, opens in a browser)\n" : "")+"└─ Photos/\n   ├─ <room, e.g. MD043 Office>/   (room photos)\n   │  ├─ 001 <asset name> - <space ID>/   (item photos)\n   │  └─ …\n   └─ …"}), b1),
+      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"One page with every plan that has items. It opens in any browser (Edge, Chrome, Safari) with no app or internet: zoom in, tap a number to open a group, and tap or hover an item for its name, Asset ID, make, model and serial."}),
+        (() => { const b = el("button",{type:"button",class:"btn block",text:"Save the plan (HTML)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
+      el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:"Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2,
+        el("details",{style:"margin-top:8px"}, el("summary",{text:"Putting it into the audit file"}), el("ol",{class:"steps",style:"margin-top:6px"}, ...TEXT.exportSteps.map(t => el("li",{text:t}))))),
+      status);
+  });
+}
+function openOwnExport(){
   openSheet("Export", (body, close) => {
     const nd = records.filter(r => isMineAny(r) && r.draft).length;
     if (nd) { const cb = el("input",{type:"checkbox",style:"width:24px;height:24px",checked:EXPORT_DRAFTS,onchange:()=>{ EXPORT_DRAFTS = cb.checked; close(); openExport(); }});
