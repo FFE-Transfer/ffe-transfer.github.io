@@ -2746,7 +2746,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1048";
+const PACK_VERSION = "2026-12-10-1051";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3353,7 +3353,8 @@ function fieldNode(k){
     const read = t => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t); if (!m) return null; const d = +m[1], mo = +m[2], y = +m[3], dt = new Date(Date.UTC(y, mo-1, d));
       return dt.getUTCFullYear()===y && dt.getUTCMonth()===mo-1 && dt.getUTCDate()===d && y>1900 && y<2100 ? {iso:y+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0"), d, mo, y, wd:dt.getUTCDay()} : false; };
     const show = t => { const r = read(t); words.className = "fnote"+(r===false ? " bad" : "");
-      words.textContent = !t ? "Day / month / year, for example 25/03/2019 is 25 March 2019." : r ? r.d+" "+MON[r.mo-1]+" "+r.y+" ("+["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][r.wd]+")" : r===false ? "That date doesn't exist: check the day and the month (day first)." : "Keep typing: day / month / year."; };
+      const est = !t && k==="purchase" && estPurchase(cur);
+      words.textContent = est ? "Left empty: the Excel gets 01/07/"+est.year+", "+est.why+". Type a date if you know it." : !t ? "Day / month / year, for example 25/03/2019 is 25 March 2019." : r ? r.d+" "+MON[r.mo-1]+" "+r.y+" ("+["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][r.wd]+")" : r===false ? "That date doesn't exist: check the day and the month (day first)." : "Keep typing: day / month / year."; };
     ctl = el("input",{id,type:"text",inputmode:"numeric",autocomplete:"off",placeholder:"dd/mm/yyyy",maxlength:10,oninput:e=>{
       const el_ = e.target, back = e.inputType && e.inputType.startsWith("delete"); let t = el_.value.replace(/[^\d\/]/g, "");
       if (!back) { const dg = t.replace(/\//g, ""); if (!t.includes("/") || /^\d{2}\/\d{2}\d|^\d{4}/.test(t)) t = dg.slice(0,2)+(dg.length>2 ? "/"+dg.slice(2,4) : "")+(dg.length>4 ? "/"+dg.slice(4,8) : ""); else if (/^\d{1,2}\/\d{2}$/.test(t) && dg.length>=3) t += "/"; }
@@ -4175,6 +4176,9 @@ let EXPORT_DRAFTS = false;   // drafts from room photos are guesses: not exporte
 let EXPORT_ALL = false;
 const isMineAny = r => { if (EXPORT_ALL) return true; const me = whoAmI(); return !r._via && (!me || !r.by || r.by===me); };
 const isMine = r => isMineAny(r) && (EXPORT_DRAFTS || !r.draft);
+// purchase date left empty: estimated from the condition score and the life expectancy (a 10/10 item is new, a 0/10 item is at the end of its life)
+function estPurchase(r){ const c = Number(r.condition), life = Number(r.life) || 10; if (r.condition==null || r.condition==="" || !isFinite(c)) return null;
+  const y = new Date().getFullYear() - Math.round(life * (1 - Math.max(0, Math.min(10, c))/10)); return {iso:y+"-07-01", year:y, why:"estimated from condition "+c+"/10 and a "+life+"-year life"}; }
 // the export in the audit workbook's own format: its Transfer Audit sheet (header rows, logo, colours, fonts, widths, freezes,
 // filter, merges, drop-downs) with the data rows written in, each cell in its column's style without the fill colour
 let XLTPL = {};
@@ -4198,7 +4202,7 @@ async function styledBook(tpl, X, dataRows, log, readmeRows){
     t = t.split("__LAST__").join(String(last)).split("<!--ROWS-->").join(rowsXml); zip.file(name, t); }
   // the app's own sheets go after the audit sheets, so the sheet numbers the file already uses stay the same
   let wb = await zip.file("xl/workbook.xml").async("string"), rels = await zip.file("xl/_rels/workbook.xml.rels").async("string"), ct = await zip.file("[Content_Types].xml").async("string");
-  [["READ ME", plainSheetXml(readmeRows, [110])], ["Capture Log", plainSheetXml(log, [8,14,34,24,16,14,20,18,18,22,22,44,18,18,20,22])]].forEach(([nm, xml], k) => {
+  [["READ ME", plainSheetXml(readmeRows, [110])], ["Capture Log", plainSheetXml(log, [8,14,34,24,16,14,20,18,18,22,22,44,18,18,20,22,50])]].forEach(([nm, xml], k) => {
     const id = "rId9"+(k+1)+"0", file = "worksheets/app"+(k+1)+".xml";
     zip.file("xl/"+file, xml); rels = rels.replace("</Relationships>", '<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="'+file+'"/></Relationships>');
     wb = wb.replace("</sheets>", '<sheet name="'+nm+'" sheetId="'+(90+k)+'" r:id="'+id+'"/></sheets>');
@@ -4213,7 +4217,8 @@ function buildWorkbook(tpl, withPhotos){
     if (h===TEXT.recordCol) return String(n+1).padStart(TEXT.recordPad||0,"0");
     if (TEXT.photoCol && h===TEXT.photoCol) { const ps = photoNames(r,gi); return ps.length ? {t:"s",v:ps.map(x=>x.split("/").pop()).join("; ")} : null; }
     const k = colKey[h]; if (!k) return null;
-    const v = r[k]; if (v==null || v==="") return null;
+    let v = r[k]; if ((v==null || v==="") && k==="purchase") { const e = estPurchase(r); if (e) v = e.iso; }
+    if (v==null || v==="") return null;
     if (Ft[k].type==="duration") { const d = parseDuration(v); return {t:"s",v: d ? fmtDuration(d) : String(v)}; }
     if (Ft[k].type==="date") { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); return m ? {t:"n",v:(Date.UTC(+m[1],+m[2]-1,+m[3])-Date.UTC(1899,11,30))/864e5,z:"dd/mm/yyyy"} : String(v); }
     if (Ft[k].type==="number" || Ft[k].num) { const x = Number(v); return isFinite(x) && String(v).trim()!=="" ? x : String(v); }
@@ -4235,8 +4240,8 @@ function buildWorkbook(tpl, withPhotos){
     ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!cols"] = tpl.headers.map(h => ({wch:Math.max(14,h.length+2)}));
   }
-  const log = [["Row","Asset ID","Name","Asset type","Service area","Asset label","Capacity / energy / utility","Make","Model name","Model number","Serial number","Photo files","Captured","Captured by","In ICS 1.11","Still missing"]];
-  mine.forEach(([r,i],n) => log.push([String(n+1), r.id||"", r.name||"", r.atype||"", r.area||"", r.label||"", r.cap||"", r.make||"", r.modelName||"", r.model||"", r.serial||"", withPhotos ? photoNames(r,i).map(x=>x).join("; ") : (r.photos||[]).length+" photo(s) in the app", (r.createdAt||"").slice(0,16).replace("T"," "), r.by||"", r.notIcs ? "No, extra item"+(r.drawnCode?" ("+r.drawnCode+")":"") : "Yes", missing(r).map(k=>Ft[k].label).join(", ")]));
+  const log = [["Row","Asset ID","Name","Asset type","Service area","Asset label","Capacity / energy / utility","Make","Model name","Model number","Serial number","Photo files","Captured","Captured by","In ICS 1.11","Still missing","Purchase date"]];
+  mine.forEach(([r,i],n) => log.push([String(n+1), r.id||"", r.name||"", r.atype||"", r.area||"", r.label||"", r.cap||"", r.make||"", r.modelName||"", r.model||"", r.serial||"", withPhotos ? photoNames(r,i).map(x=>x).join("; ") : (r.photos||[]).length+" photo(s) in the app", (r.createdAt||"").slice(0,16).replace("T"," "), r.by||"", r.notIcs ? "No, extra item"+(r.drawnCode?" ("+r.drawnCode+")":"") : "Yes", missing(r).map(k=>Ft[k].label).join(", "), r.purchase ? "As entered" : (estPurchase(r) ? "Estimated "+estPurchase(r).year+": "+estPurchase(r).why : "")]));
   const ws2 = XLSX.utils.aoa_to_sheet(log); ws2["!cols"] = [8,14,34,24,16,14,20,18,18,22,22,44,18,18,20,22].map(w=>({wch:w}));
   const readmeRows = [
     ["It was saved by the "+TEXT.appName+" app on "+today()+". "+mine.length+" "+tpl.title+" asset(s)."],[""],
