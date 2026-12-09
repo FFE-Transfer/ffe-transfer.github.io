@@ -2598,35 +2598,27 @@ async function planPdfs(){
     const on = items.filter(it => it.e.loc.p===p.id); if (!on.length) continue;
     const doc = await PDFDocument.load(await Maps.file(p.id,"pdf")), page = doc.getPage(0), {width:PW, height:PH} = page.getSize();
     const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    // where each symbol goes: assets closer than a symbol's width are spread on a ring around their spot, each with a line to it
-    const place = new Map(), groups = [], jobs = [], sym = await PDFDocument.create(), sFont = await sym.embedFont(StandardFonts.Helvetica), sBold = await sym.embedFont(StandardFonts.HelveticaBold);
-    for (const it of on) { const c = locCentre(it.e.loc); if (!c) continue; const x = c[0]*PW, y = PH - c[1]*PH;
-      const g = groups.find(g => Math.hypot(g.x-x, g.y-y) < 17); if (g) { g.items.push({it,x,y}); const n = g.items.length; g.x += (x-g.x)/n; g.y += (y-g.y)/n; } else groups.push({x, y, items:[{it,x,y}]}); }
-    for (const g of groups) { const n = g.items.length;
-      if (n===1) { place.set(g.items[0].it, {px:g.items[0].x, py:g.items[0].y}); continue; }
-      const ring = Math.max(24, 21*n/(2*Math.PI));
-      g.items.forEach((p,i) => { const a = Math.PI/2 - i*2*Math.PI/n; place.set(p.it, {px:g.x+Math.cos(a)*ring, py:g.y+Math.sin(a)*ring, ax:p.x, ay:p.y, left:Math.cos(a) < -0.2}); }); }
+    // each symbol sits at its true spot and is small next to the drawing (about 6pt across), so zooming in the PDF reader separates items that are close, as in the app.
+    // Only items at exactly the same spot are nudged side by side.
+    const place = new Map(), jobs = [], sym = await PDFDocument.create(), sFont = await sym.embedFont(StandardFonts.Helvetica), sBold = await sym.embedFont(StandardFonts.HelveticaBold), taken = [];
+    for (const it of on) { const c = locCentre(it.e.loc); if (!c) continue; let x = c[0]*PW, y = PH - c[1]*PH; const n = taken.filter(t => Math.hypot(t[0]-x, t[1]-y) < 1).length;
+      taken.push([x, y]); if (n) { x += 7*Math.cos(n*2.4); y += 7*Math.sin(n*2.4); } place.set(it, {px:x, py:y}); }
     for (const it of on) { const e = it.e, col = it.live ? (COL[e.tpl] || COL.ipu) : OLD;
       for (const m of e.loc.m) if (m.t==="path" && m.pts && m.pts.length>1)
         page.drawSvgPath("M"+m.pts.map(([x,y]) => (x*PW).toFixed(1)+" "+(y*PH).toFixed(1)).join(" L"), {x:0, y:PH, borderColor:col, borderWidth:it.live ? 1.6 : 1.1, borderOpacity:it.live ? 1 : 0.7}),
         page.drawText(pdfSafe(it.n), {x:m.pts[0][0]*PW+2, y:PH-m.pts[0][1]*PH+2, size:5, font:bold, color:col});
       const pl = place.get(it); if (!pl) continue; const {px, py} = pl;
-      const l1 = pdfSafe(it.n+"  "+(e.id || e.serial || String(e.icsName || e.name || "Item").split(",")[0]).slice(0,30)), l2 = pdfShort([e.ics, e.icsName || e.name].filter(Boolean).join(" "), 40);
-      const w = Math.max(sBold.widthOfTextAtSize(l1, 5.5), sFont.widthOfTextAtSize(l2, 4));
-      const lx = pl.left ? px-10-w-3 : px+10;   // labels on a ring point outwards, so they do not cover each other
-      const xs0 = [px-10, lx, pl.ax!=null ? pl.ax-2 : px], xs1 = [px+10, lx+w+3, pl.ax!=null ? pl.ax+2 : px], ys0 = [py-10, pl.ay!=null ? pl.ay-2 : py], ys1 = [py+10, pl.ay!=null ? pl.ay+2 : py];
-      const x0 = Math.min(...xs0), x1 = Math.max(...xs1), y0 = Math.min(...ys0), y1 = Math.max(...ys1);
-      const sp2 = sym.addPage([x1-x0, y1-y0]), X = v => v-x0, Y = v => v-y0;
-      if (pl.ax!=null) { sp2.drawLine({start:{x:X(pl.ax), y:Y(pl.ay)}, end:{x:X(px), y:Y(py)}, thickness:0.6, color:col, opacity:0.85}); sp2.drawCircle({x:X(pl.ax), y:Y(pl.ay), size:1.4, color:col}); }
-      sp2.drawCircle({x:X(px), y:Y(py), size:8.5, color:rgb(1,1,1), borderColor:col, borderWidth:1.1, opacity:0.95});
+      const R = 3, l1 = pdfSafe(it.n), l2 = pdfShort(String(e.icsName || e.name || "Item").split(",")[0], 30), w = Math.max(sBold.widthOfTextAtSize(l1, 2.2), sFont.widthOfTextAtSize(l2, 1.7)), lx = px+R+0.8;
+      const x0 = px-R-0.5, x1 = lx+w+1.2, y0 = py-R-0.5, y1 = py+R+0.5, sp2 = sym.addPage([x1-x0, y1-y0]), X = v => v-x0, Y = v => v-y0;
+      sp2.drawCircle({x:X(px), y:Y(py), size:R, color:rgb(1,1,1), borderColor:col, borderWidth:0.35, opacity:0.95});
       const rDeg = ((e.loc.m.find(m => m.t==="pin")||{}).r)||0, th = -rDeg*Math.PI/180;   // turned on the map: turn the drawing the same way
       if (rDeg) sp2.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(Math.cos(th), Math.sin(th), -Math.sin(th), Math.cos(th), X(px), Y(py)));
-      for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-6, y:6, scale:12/48, borderColor:col, borderWidth:2} : {x:X(px)-6, y:Y(py)+6, scale:12/48, borderColor:col, borderWidth:2});
+      for (const d of artPaths(e.icsName || e.name)) sp2.drawSvgPath(d, rDeg ? {x:-2.1, y:2.1, scale:4.2/48, borderColor:col, borderWidth:2} : {x:X(px)-2.1, y:Y(py)+2.1, scale:4.2/48, borderColor:col, borderWidth:2});
       if (rDeg) sp2.pushOperators(PDFLib.popGraphicsState());
-      sp2.drawRectangle({x:X(lx), y:Y(py)-6.5, width:w+3, height:13, color:rgb(1,1,1), opacity:0.85});
-      sp2.drawText(l1, {x:X(lx)+1.5, y:Y(py)+1, size:5.5, font:sBold, color:col}); sp2.drawText(l2, {x:X(lx)+1.5, y:Y(py)-5, size:4, font:sFont, color:rgb(0.12,0.12,0.12)});
+      sp2.drawRectangle({x:X(lx), y:Y(py)-2.2, width:w+1, height:4.6, color:rgb(1,1,1), opacity:0.8});
+      sp2.drawText(l1, {x:X(lx)+0.5, y:Y(py)+0.35, size:2.2, font:sBold, color:col}); sp2.drawText(l2, {x:X(lx)+0.5, y:Y(py)-1.8, size:1.7, font:sFont, color:rgb(0.12,0.12,0.12)});
       // a note on each symbol: hover (desktop) or tap (phone, tablet) shows the asset's details
-      const note = pdfSafe(["Item: "+(e.icsName || e.name || "-"), "Asset ID: "+(e.id||"-"), "dRofus code: "+(e.ics||"-"), "Asset name: "+(e.name||"-"), "Serial: "+(e.serial||"-"), "Room: "+(e.room||"-"),
+      const note = pdfSafe(["Item: "+(e.icsName || e.name || "-"), e.id && "Asset ID: "+e.id, e.make && "Make: "+e.make, e.model && "Model: "+e.model, e.serial && "Serial: "+e.serial, "dRofus code: "+(e.ics||"-"), "Room: "+(e.room||"-"),
         it.room ? "Placed at the room number" : "Tentative location", it.live ? "" : "From an earlier batch"].filter(Boolean).join("\n"));
       jobs.push({page, rect:[x0, y0, x1, y1], note, e, col, px, py, title:pdfSafe(e.id || e.serial || e.icsName || e.name || "Asset")});
     }
@@ -2635,8 +2627,40 @@ async function planPdfs(){
       jobs.forEach((j,i) => { const aRef = doc.context.nextRef(), pRef = doc.context.nextRef(), c = j.col;
         doc.context.assign(aRef, doc.context.obj({Type:"Annot", Subtype:"Square", Rect:j.rect, Contents:PDFHexString.fromText(j.note), T:PDFHexString.fromText(j.title), Subj:PDFHexString.fromText(pdfSafe(j.e.icsName || j.e.name || "Asset")),
           NM:PDFHexString.fromText(j.e.key), C:[c.red, c.green, c.blue], BS:{W:0}, F:4, AP:{N:embs[i].ref}, Popup:pRef, M:PDFHexString.fromText(pdfSafe(j.e.at||""))}));
-        doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+10, j.py-40, j.px+180, j.py+40], Parent:aRef, Open:false, F:28}));
+        doc.context.assign(pRef, doc.context.obj({Type:"Annot", Subtype:"Popup", Rect:[j.px+6, j.py-40, j.px+176, j.py+40], Parent:aRef, Open:false, F:28}));
         j.page.node.addAnnot(aRef); j.page.node.addAnnot(pRef); }); }
+    // a close-up page for each room with items: the room enlarged so every item has room for its symbol and name, and a list of them beside it
+    { const byRoom = new Map();
+      for (const it of on) { if (!it.live) continue; const c = locCentre(it.e.loc); if (!c) continue; const rc = roomAtPt(p.id, c[0], c[1]) || roomCode(it.e.room) || "";
+        if (!byRoom.has(rc)) byRoom.set(rc, []); byRoom.get(rc).push({it, c}); }
+      const src = await PDFDocument.load(await Maps.file(p.id,"pdf"));
+      for (const [rc, L] of [...byRoom].sort((a,b) => String(a[0]).localeCompare(String(b[0])))) {
+        const b = BOUNDS[rc] && BOUNDS[rc].p===p.id ? BOUNDS[rc].pts : null; let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+        for (const [x,y] of (b || L.map(q => q.c))) { x0 = Math.min(x0,x); y0 = Math.min(y0,y); x1 = Math.max(x1,x); y1 = Math.max(y1,y); }
+        for (const q of L) { x0 = Math.min(x0,q.c[0]); y0 = Math.min(y0,q.c[1]); x1 = Math.max(x1,q.c[0]); y1 = Math.max(y1,q.c[1]); }
+        const padX = Math.max((x1-x0)*0.25, 0.012), padY = Math.max((y1-y0)*0.25, 0.012*PW/PH); x0 = Math.max(0,x0-padX); x1 = Math.min(1,x1+padX); y0 = Math.max(0,y0-padY); y1 = Math.min(1,y1+padY);
+        const box = {left:x0*PW, right:x1*PW, bottom:PH-y1*PH, top:PH-y0*PH}, bw = box.right-box.left, bh = box.top-box.bottom;
+        const ep = await doc.embedPage(src.getPage(0), box), dp = doc.addPage([1191, 842]), AW = 760, AH = 740, sc = Math.min(AW/bw, AH/bh, 12);
+        dp.drawText(pdfSafe((rc ? roomLabel(rc) : "No room")+"  -  "+p.short), {x:30, y:806, size:16, font:bold});
+        dp.drawText(pdfSafe("Close-up of the AFM plan. "+L.length+" item"+(L.length>1?"s":"")+". Tentative locations, "+today()+"."), {x:30, y:790, size:8.5, font});
+        dp.drawPage(ep, {x:30, y:30, width:bw*sc, height:bh*sc}); dp.drawRectangle({x:30, y:30, width:bw*sc, height:bh*sc, borderColor:rgb(0.6,0.6,0.6), borderWidth:0.6});
+        const at = c => [30+(c[0]*PW-box.left)*sc, 30+((PH-c[1]*PH)-box.bottom)*sc];
+        // spread items that would overlap at this size
+        const gs = []; for (const q of L) { const [x, y] = at(q.c); const g = gs.find(g => Math.hypot(g.x-x, g.y-y) < 34); if (g) { g.m.push({q,x,y}); } else gs.push({x, y, m:[{q,x,y}]}); }
+        for (const g of gs) { const n = g.m.length, ring = n>1 ? Math.max(36, 34*n/(2*Math.PI)) : 0;
+          g.m.forEach((m, i) => { const a = Math.PI/2 - i*2*Math.PI/n, px = g.x+Math.cos(a)*ring, py = g.y+Math.sin(a)*ring, e = m.q.it.e, col = COL[e.tpl] || COL.ipu;
+            if (ring) { dp.drawLine({start:{x:m.x, y:m.y}, end:{x:px, y:py}, thickness:0.8, color:col}); dp.drawCircle({x:m.x, y:m.y, size:2, color:col}); }
+            dp.drawCircle({x:px, y:py, size:13, color:rgb(1,1,1), borderColor:col, borderWidth:1.4});
+            for (const d of artPaths(e.icsName || e.name)) dp.drawSvgPath(d, {x:px-9, y:py+9, scale:18/48, borderColor:col, borderWidth:2});
+            const left = ring && Math.cos(a) < -0.2, t1 = pdfSafe(m.q.it.n), t2 = pdfShort(String(e.icsName || e.name || "").split(",")[0], 28), w = Math.max(bold.widthOfTextAtSize(t1, 9), font.widthOfTextAtSize(t2, 7.5));
+            const lx = left ? px-16-w-4 : px+16; dp.drawRectangle({x:lx, y:py-9, width:w+4, height:19, color:rgb(1,1,1), opacity:0.85});
+            dp.drawText(t1, {x:lx+2, y:py+1.5, size:9, font:bold, color:col}); dp.drawText(t2, {x:lx+2, y:py-6.5, size:7.5, font, color:rgb(0.12,0.12,0.12)}); }); }
+        // the list beside it
+        let ty = 770; const tx = 30+AW+30; dp.drawText("Items in this room", {x:tx, y:ty, size:11, font:bold}); ty -= 16;
+        for (const {it} of L.slice().sort((a,b) => String(a.it.n).localeCompare(String(b.it.n)))) { if (ty < 40) break; const e = it.e, col = COL[e.tpl] || COL.ipu;
+          dp.drawText(pdfSafe(it.n), {x:tx, y:ty, size:9, font:bold, color:col}); dp.drawText(pdfShort(e.icsName || e.name || "-", 54), {x:tx+28, y:ty, size:8.5, font}); ty -= 11;
+          const det = [e.id && "Asset ID "+e.id, [e.make, e.model].filter(Boolean).join(" "), e.serial && "S/N "+e.serial].filter(Boolean).join("  ·  ");
+          if (det) { dp.drawText(pdfShort(det, 70), {x:tx+28, y:ty, size:7.5, font, color:rgb(0.35,0.35,0.35)}); ty -= 10; } ty -= 4; } } }
     // schedule
     let sp = null, y = 0; const rows = on.slice().sort((a,b) => (a.live===b.live ? 0 : a.live ? -1 : 1));
     const head = () => { sp = doc.addPage([1191, 842]); y = 790;
@@ -2672,7 +2696,7 @@ async function importMarks(file){
   const keys = new Set(records.map(r => r.key)); return arcMerge(list.filter(e => e && !keys.has(e.key)));
 }
 async function savePlans(btn, status){
-  const label = btn.textContent; btn.disabled = true; status.textContent = "Drawing the plans…";
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "Working…"; btn.after(status); status.style.margin = "8px 0 0"; status.textContent = "Drawing the plans…";
   try { const files = await planPdfs(); if (!files.length) { status.textContent = "No asset has a spot on a plan yet. Add one on the Map step, or fill in the room number."; return; }
     if (files.length===1) await saveFile(files[0].name, new Blob([files[0].bytes],{type:"application/pdf"}));
     else { const zip = new JSZip(); for (const f of files) zip.file(f.name, f.bytes); await saveFile("AFM plans - item locations "+today()+".zip", await zip.generateAsync({type:"blob",mimeType:"application/zip"})); }
@@ -2704,7 +2728,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1313";
+const PACK_VERSION = "2026-12-09-1518";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3403,8 +3427,7 @@ const auDateTime = iso => { const d = new Date(iso); if (isNaN(d)) return ""; co
 async function stampPhoto(blob, r, ph, onStep){
   const rc = roomCode(r.roomNo); if (!rc) return blob;
   try {
-    if (ph.marked===undefined) { onStep && onStep("checking for a room number on it…"); const f = new File([blob], "p.jpg", {type:"image/jpeg"}); ph.marked = (await roomOnPhoto(f)) ? 1 : 0; }
-    if (ph.marked) return blob;
+    if (ph.marked) return blob;   /* no text reading here: it took many seconds a photo and made the export look stuck */
     const img = await createImageBitmap(blob), W = img.width, H = img.height, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const g = cv.getContext("2d"); g.drawImage(img, 0, 0); img.close && img.close();
     const l1 = roomLabel(rc), l2 = auDateTime(ph.at || r.createdAt || r.updatedAt), fs = Math.max(18, Math.round(Math.min(W, H)*0.045)), pad = Math.round(fs*0.5);
@@ -4149,10 +4172,12 @@ async function saveFile(filename, blob){
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 async function doExport(kind, btn, status){
-  const label = btn.textContent; btn.disabled = true;
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "Working… keep this open"; btn.after(status); status.style.margin = "8px 0 0"; status.textContent = "Starting…";
+  try { status.scrollIntoView({block:"nearest"}); } catch(e) {}
+  const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
   try {
     if (typeof XLSX==="undefined" || (kind==="zip" && typeof JSZip==="undefined")) throw {code:"lib"};
-    let blob, name, lost = 0;
+    let blob, name, lost = 0, noPlans = false;
     const used = usedTemplates();
     const top = TEXT.appName+" "+today()+"/";   // everything sits inside one folder when unzipped
     if (kind==="xlsx" && used.length===1) { blob = buildWorkbook(used[0], false); name = xlsxName(used[0]); }
@@ -4162,19 +4187,19 @@ async function doExport(kind, btn, status){
       const zip = new JSZip(); for (const t of used) zip.file(top+xlsxName(t), buildWorkbook(t, true));
       const total = records.filter(isMine).reduce((n,r)=>n+(r.photos||[]).length,0); let done = 0;
       for (let i=0;i<records.length;i++) { if (!isMine(records[i])) continue; const names = photoNames(records[i],i);
-        for (let n=0;n<names.length;n++) { status.textContent = "Collecting photo "+(++done)+" of "+total+"…"; const ph = records[i].photos[n], b = await Store.photoBlob(ph);
-          if (b) zip.file(top+names[n], await stampPhoto(b, records[i], ph, t => status.textContent = "Photo "+done+" of "+total+": "+t)); else lost++; } }
+        for (let n=0;n<names.length;n++) { status.textContent = "Collecting photo "+(++done)+" of "+total+"…"; const ph = records[i].photos[n], b = await within(Store.photoBlob(ph), 15000);
+          if (b) zip.file(top+names[n], (await within(stampPhoto(b, records[i], ph, () => {}), 15000)) || b); else lost++; } }
       { const mineRooms = new Set(records.filter(isMine).map(r => roomCode(r.roomNo)).filter(Boolean));   // whole-room photos, for the rooms with your items
         for (const [rc, L] of Object.entries(ROOM_PH)) { if (!mineRooms.has(rc)) continue; let k = 0;
-          for (const ph of L) { status.textContent = "Collecting room photos of "+roomLabel(rc)+"…"; const b = await Store.photoBlob(ph); if (!b) { lost++; continue; }
-            zip.file(top+"Photos/"+roomDir(rc)+"/"+winSafe(rc,20)+" room photo "+(++k)+".jpg", await stampPhoto(b, {roomNo:rc}, ph, () => {})); } } }
-      status.textContent = "Drawing the AFM plans…"; try { for (const f of await planPdfs()) zip.file(top+"AFM plans/"+f.name, f.bytes); } catch(e) {}
+          for (const ph of L) { status.textContent = "Collecting room photos of "+roomLabel(rc)+"…"; const b = await within(Store.photoBlob(ph), 15000); if (!b) { lost++; continue; }
+            zip.file(top+"Photos/"+roomDir(rc)+"/"+winSafe(rc,20)+" room photo "+(++k)+".jpg", (await within(stampPhoto(b, {roomNo:rc}, ph, () => {}), 15000)) || b); } } }
+      status.textContent = "Drawing the AFM plans…"; try { const fs = await within(planPdfs(), 90000); if (fs) for (const f of fs) zip.file(top+"AFM plans/"+f.name, f.bytes); else noPlans = true; } catch(e) { noPlans = true; }
       status.textContent = "Packing…";
       blob = await zip.generateAsync({type:"blob",compression:"STORE",mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - with photos - NOT the upload file.zip";
     }
     status.textContent = "";
     await saveFile(name, blob);
-    status.textContent = "Saved on this device (usually the Downloads folder) as “"+name+"”."+(lost ? " "+lost+" photo(s) could not be fetched and are missing from the ZIP." : "")+" Copy it to your PC, then paste its rows into the AFMO upload sheet.";
+    status.textContent = "Saved on this device (usually the Downloads folder) as “"+name+"”."+(lost ? " "+lost+" photo(s) could not be fetched and are missing from the ZIP." : "")+(noPlans ? " The AFM plans could not be drawn; use Save AFM plans (PDF)." : "")+" Copy it to your PC, then paste its rows into the AFMO upload sheet.";
   } catch(e) {
     const code = e && e.code;
     status.textContent = code==="declined" ? "" : code==="lib" ? "The Excel library did not load. Check your connection and reload the page." : code==="rate_limited" ? "A save prompt is already open. Answer it, then try again." : "The file could not be saved. Try again.";
@@ -4200,7 +4225,7 @@ function openExport(){
     body.append(
       el("div",{class:"opt"}, el("h3",{text:"Excel and photos"}), el("p",{text:records.length+(records.length===1?" asset":" assets")+" and "+nPhotos+(nPhotos===1?" photo":" photos")+", in one ZIP file:"}),
         el("pre",{class:"tree",text:usedTemplates().map(t=>"├─ "+t.title+" (Excel)\n").join("")+(MAPS ? "├─ AFM plans/ (PDF, item locations)\n" : "")+"└─ Photos/\n   ├─ <room, e.g. MD043 Office>/   (room photos)\n   │  ├─ 001 <asset name> - <space ID>/   (item photos)\n   │  └─ …\n   └─ …"}), b1),
-      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF with the assets marked: symbol, number, Asset ID and short dRofus name. Assets with no mark go at their room. Earlier batches show in grey."}),
+      MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"Each plan as a PDF. Every item has a small symbol with its number and name at its spot: zoom in on the PDF to see crowded rooms, and hover or tap a symbol for its Asset ID, make, model and serial. Then a close-up page for each room and a list. Assets with no mark go at their room. Earlier batches show in grey."}),
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save AFM plans (PDF)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:(usedTemplates().length>1 ? "One Excel file per "+(TEXT.tplLabel||"asset category").toLowerCase()+", in one ZIP file." : "One Excel file.")+" Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2),
       status,
