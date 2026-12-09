@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://api.github.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>FFE Transfer List Data Capture</title>
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="theme-color" content="#17303d">
@@ -632,7 +632,7 @@ function applyConfig(c){
   if (c.keys) KEYS = c.keys; if (c.skip) SKIP = new Set(c.skip);
   HINT = merge(HINT, c.hints); LABELS = merge(LABELS, c.labels); SCALE = merge(SCALE, c.scale); TEXT = merge(TEXT, c.text); PICKERS = merge(PICKERS, c.pickers);
   if (c.capture) CAPTURE = c.capture;
-  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.extraItems) FFE_EXTRA = c.extraItems; if (c.bounds) BOUNDS = c.bounds; if (c.roomRot) ROOM_ROT = c.roomRot; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
+  if (c.lookups) LOOKUPS = c.lookups; if (c.pickFill) PICKFILL = c.pickFill; if (c.defaults) DEFAULTS = c.defaults; if (c.itemArt) ITEM_ART = c.itemArt; if (c.copy) COPY = c.copy; if (c.maxButtons) MAXBTN = c.maxButtons; if (c.ocrSnap) OCR_SNAP = c.ocrSnap; if (c.ocrDict) OCR_DICT = c.ocrDict; if (c.installPopup) INSTALL_POPUP = true; if (c.optionLabels) OPT_LABELS = c.optionLabels; if (c.recommended) RECOMMENDED = c.recommended; if (c.maps) MAPS = c.maps; if (c.roomTypes) ROOM_TYPES = c.roomTypes; if (c.extraItems) FFE_EXTRA = c.extraItems; if (c.bounds) BOUNDS = c.bounds; if (c.roomRot) ROOM_ROT = c.roomRot; if (c.sync && c.sync.token && c.sync.repo && c.sync.key) SYNC = c.sync; setTimeout(regExtras, 0); if (c.dims) DIMS = c.dims; if (c.tplRules) TPL_RULES = c.tplRules.map(([re,t]) => [new RegExp(re,"i"), t]); snapIdx = null;
   lkIdx = {};
   if (c.steps) STEP_LAYOUT = c.steps;
   if (c.localTag) LOCAL_TAG = c.localTag;
@@ -1267,7 +1267,7 @@ const HIDE_SUGGEST = /^(MAT|NCU)/;   // MAT and NCU room numbers are not offered
 const EXTRA = new Map();
 let HIDE_SUG = new Set(); try { HIDE_SUG = new Set(JSON.parse(localStorage.getItem(NS+"hidesug")||"[]")); } catch(e) {}   // suggestions the user said not to show
 // inner outline of each room on the plans (traced from the plan drawing); items are kept inside their own room
-let BOUNDS = {}, ROOM_ROT = {};
+let BOUNDS = {}, ROOM_ROT = {}, SYNC = null;
 function inPoly(x, y, pts){ let c = false; for (let i=0, j=pts.length-1; i<pts.length; j=i++) { const [xi,yi] = pts[i], [xj,yj] = pts[j];
   if ((yi>y) !== (yj>y) && x < (xj-xi)*(y-yi)/(yj-yi)+xi) c = !c; } return c; }
 function clampIn(b, x, y){ if (inPoly(x, y, b.pts)) return null;
@@ -1402,7 +1402,7 @@ function roomAtPt(p, x, y){ for (const [c, b] of Object.entries(BOUNDS)) if (b.p
 let FROM_WHOLE = null;
 // rooms where every item is in (photos taken, items added), even if details are still to finish. Code -> {at, by}
 let ROOMS_DONE = {}; try { ROOMS_DONE = JSON.parse(localStorage.getItem(NS+"roomsdone")||"{}") || {}; } catch(e) {}
-function setRoomDone(rc, on){ if (on) ROOMS_DONE[rc] = {at:new Date().toISOString(), by:whoAmI()}; else ROOMS_DONE[rc] = {at:new Date().toISOString(), off:true};
+function setRoomDone(rc, on){ cloudPushSoon(); if (on) ROOMS_DONE[rc] = {at:new Date().toISOString(), by:whoAmI()}; else ROOMS_DONE[rc] = {at:new Date().toISOString(), off:true};
   try { localStorage.setItem(NS+"roomsdone", JSON.stringify(ROOMS_DONE)); } catch(e) {} renderList(); }
 const roomDone = rc => !!(rc && ROOMS_DONE[rc] && !ROOMS_DONE[rc].off);   // the plan view to come back to after opening an item from the whole plan
 function chooseWholePlan(){ if (!MAPS) return toast("The plans have not downloaded yet.");
@@ -1970,7 +1970,7 @@ async function arcGet(){ if (!MV_ARC) MV_ARC = (await Store.getKV("marksArc")) |
 // "gone" lists: when an asset was deleted from a device, or a spot was taken off the plan, and when. They travel in the
 // phone/computer file, so a deleted asset does not come back and a spot taken off the plan stays off on the other device.
 async function goneGet(kind){ return (await Store.getKV("gone:"+kind).catch(()=>null)) || {}; }
-async function goneAdd(kind, keys, at){ const g = await goneGet(kind); at = at || new Date().toISOString(); for (const k of keys) if (String(g[k]||"") < at) g[k] = at; await Store.setKV("gone:"+kind, g); return g; }
+async function goneAdd(kind, keys, at){ if (keys.length) cloudPushSoon(); const g = await goneGet(kind); at = at || new Date().toISOString(); for (const k of keys) if (String(g[k]||"") < at) g[k] = at; await Store.setKV("gone:"+kind, g); return g; }
 async function arcMerge(list){ const a = (await arcGet()).slice(), off = await goneGet("marks"); let n = 0;
   for (const e of list) { if (!e || !e.key || !e.loc || !e.loc.m || !e.loc.m.length) continue;
     if (off[e.key] && String(off[e.key]) >= String(e.at||"")) continue;   // taken off the plan after this mark was made
@@ -2720,7 +2720,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-0904";
+const PACK_VERSION = "2026-12-10-0935";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2850,10 +2850,10 @@ const Store = {
   async put(rec){
     const clean = JSON.parse(JSON.stringify(rec));
     if (this.broken) this.mem.set(rec.key, clean); else await this.tx("records","readwrite",st=>st.put(clean));
-    return clean;
+    cloudPushSoon(); return clean;
   },
   async syncPending(){ return []; },
-  async del(key){ if (!this.broken) return await this.tx("records","readwrite",st=>st.delete(key)); this.mem.delete(key); },
+  async del(key){ cloudPushSoon(); if (!this.broken) return await this.tx("records","readwrite",st=>st.delete(key)); this.mem.delete(key); },
   pkey(p){ return p.id ? "c:"+p.id : "l:"+p.local; },
   async addPhoto(blob){
     let p = null;
@@ -3180,7 +3180,7 @@ function stepState(i){
   if (fs.some(k => F[k].req && !String(cur[k]||"").trim())) return "need";
   return fs.some(k => String(cur[k]||"").trim()) ? "done" : "";
 }
-function goStep(i){ const d = i>step ? "r" : "l"; step = Math.max(0, Math.min(STEPS.length-1, i)); renderForm(); const f = $("form"); f.classList.remove("slide-r","slide-l"); void f.offsetWidth; f.classList.add("slide-"+d); if (document.body.classList.contains("desk")) $("view-edit").scrollTo({top:0,behavior:"smooth"}); else window.scrollTo({top:0,behavior:"smooth"}); }
+function goStep(i){ const d = i>step ? "r" : "l"; step = Math.max(0, Math.min(STEPS.length-1, i)); renderForm(); if (STEPS[step] && STEPS[step].map) cloudPull(); const f = $("form"); f.classList.remove("slide-r","slide-l"); void f.offsetWidth; f.classList.add("slide-"+d); if (document.body.classList.contains("desk")) $("view-edit").scrollTo({top:0,behavior:"smooth"}); else window.scrollTo({top:0,behavior:"smooth"}); }
 function renderStepper(){
   $("stepper").style.gridTemplateColumns = "repeat("+STEPS.length+",1fr)"; $("stepper").classList.toggle("many", STEPS.length>7);
   $("stepper").replaceChildren(...STEPS.map((st,i) => { const state = stepState(i);
@@ -4362,7 +4362,7 @@ const planFileName = () => "Shared plan - "+winSafe(whoAmI() || "device",30)+".j
 async function planZip(){ const zip = new JSZip(); zip.file("backup.json", await planJson()); return zip; }
 async function planData(){   // the plan only: each item's spot with its name, Asset ID, make, model, serial and room. No list entries, scores or photos.
   const me = whoAmI() || "device", mine = records.map(r => othersMark(r, me)).filter(Boolean).map(m => Object.assign(m, {from:me}));
-  const keys = new Set(mine.map(m => m.key)), arc = (await arcGet().catch(()=>[])).filter(a => !keys.has(a.key));
+  const keys = new Set(mine.map(m => m.key)), arc = (await arcGet().catch(()=>[])).filter(a => !keys.has(a.key) && !a.from);   // other people's spots are theirs to send
   return {app:TEXT.appName, ns:NS, kind:"plan", v:2, made:new Date().toISOString(), by:me, records:[], marks:mine.concat(arc), gone:{marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
 /* On a computer (Chrome or Edge), the OneDrive folder synced to the computer can be linked once: Sync then writes your file into it
    and brings in everyone else's, with no saving or uploading by hand. Phones keep the Send / Get buttons. */
@@ -4401,9 +4401,62 @@ async function getPlanUpdates(files, status){
   kvSet("plangot", done); kvSet("plangotat", new Date().toISOString()); renderList();
   if (status) status.textContent = (n ? n+" update file(s) brought in: "+items+" item(s) new or changed"+(offs?", "+offs+" taken off the plan":"")+"." : "Nothing new.")+(same?" "+same+" file(s) were already brought in.":"")+(bad?" "+bad+" file(s) were not from this app.":"");
 }
+/* ---------- shared plan over the internet: a private GitHub repository ----------
+   Each device keeps one file there (plan/<name> - <device>.json), locked with a key that comes inside the access-code lists.
+   It holds the plan only: each item's spot, name, Asset ID, make, model and serial. Opening the plan brings in everyone's newest files;
+   changes go up by themselves a few seconds later (or when there is signal again). Photos and list entries never leave the device. */
+const devId = () => { let d = kvGet("devid", ""); if (!d) { d = Math.random().toString(36).slice(2, 8); kvSet("devid", d); } return d; };
+const cloudName = () => winSafe(whoAmI() || "device", 30)+" - "+devId()+".json";
+let CK = null, cloudBusy = false, cloudLast = 0, cloudT = null, cloudQuiet = 0;
+async function cloudKey(){ if (!CK) CK = await crypto.subtle.importKey("raw", Uint8Array.from(atob(SYNC.key), c => c.charCodeAt(0)), "AES-GCM", false, ["encrypt","decrypt"]); return CK; }
+const u8b64 = u => { let s = ""; for (let i=0; i<u.length; i+=32768) s += String.fromCharCode.apply(null, u.subarray(i, i+32768)); return btoa(s); };
+async function cloudLock(txt){ const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, await cloudKey(), new TextEncoder().encode(txt)));
+  const all = new Uint8Array(12+ct.length); all.set(iv); all.set(ct, 12); return u8b64(all); }
+async function cloudOpen(b){ const u = Uint8Array.from(atob(b.replace(/\s+/g, "")), c => c.charCodeAt(0)); return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM", iv:u.slice(0,12)}, await cloudKey(), u.slice(12))); }
+const gh = (path, opt) => fetch("https://api.github.com/repos/"+SYNC.repo+"/contents/"+path, Object.assign({cache:"no-store"}, opt||{}, {headers:Object.assign({Authorization:"Bearer "+SYNC.token, Accept:"application/vnd.github+json"}, (opt||{}).headers||{})}));
+const cloudErr = st => kvSet("clouderr", st===401 || st===403 ? "The shared plan key has expired or was withdrawn. Ask the app owner for an update." : st ? "The shared plan could not be reached ("+st+"). It tries again by itself." : "");
+async function cloudPull(force){
+  if (!SYNC || cloudBusy || !navigator.onLine || (!force && Date.now()-cloudLast < 45000)) return 0;
+  cloudBusy = true; let n = 0;
+  try { const r = await gh("plan"); if (r.status===404) { cloudLast = Date.now(); cloudErr(0); return 0; } if (!r.ok) { cloudErr(r.status); return 0; }
+    const seen = kvGet("cloudseen", {}), mine = cloudName(); cloudQuiet++;
+    try { for (const f of await r.json()) { if (f.type!=="file" || !/\.json$/i.test(f.name)) continue;
+        if (f.name===mine) { kvSet("cloudsha", f.sha); continue; }
+        if (seen[f.name]===f.sha) continue;
+        const g = await gh("plan/"+encodeURIComponent(f.name), {headers:{Accept:"application/vnd.github.raw+json"}}); if (!g.ok) continue;
+        let txt; try { txt = await cloudOpen((await g.text()).trim()); } catch(e) { seen[f.name] = f.sha; continue; }
+        const res = await doRestore(new File([txt], f.name, {type:"application/json"}), null, true); if (res) { n += res.added; seen[f.name] = f.sha; } } }
+    finally { cloudQuiet--; }
+    kvSet("cloudseen", seen); kvSet("cloudgot", new Date().toISOString()); cloudLast = Date.now(); cloudErr(0);
+    if (n) { renderList(); if (MV && cur) renderForm(); toast(n+" update(s) from the shared plan."); }
+  } catch(e) { cloudErr(-1); } finally { cloudBusy = false; }
+  if (kvGet("clouddirty", 0)) cloudPush().catch(()=>{});
+  return n; }
+function cloudPushSoon(){ if (!SYNC || cloudQuiet) return; kvSet("clouddirty", 1); clearTimeout(cloudT); cloudT = setTimeout(() => cloudPush().catch(()=>{}), 6000); }
+async function cloudPush(){
+  if (!SYNC) return; if (!navigator.onLine) { kvSet("clouddirty", 1); return; }
+  const name = encodeURIComponent(cloudName()), content = btoa(await cloudLock(await planJson()));
+  const put = sha => gh("plan/"+name, {method:"PUT", body:JSON.stringify(Object.assign({message:"Plan update", content}, sha ? {sha} : {}))});
+  let r = await put(kvGet("cloudsha", ""));
+  if (r.status===409 || r.status===422) { const h = await gh("plan/"+name); r = await put(h.ok ? (await h.json()).sha : ""); }
+  if (r.ok) { kvSet("cloudsha", (await r.json()).content.sha); kvSet("clouddirty", 0); kvSet("cloudsent", new Date().toISOString()); cloudErr(0); } else { kvSet("clouddirty", 1); cloudErr(r.status); } }
+window.addEventListener("online", () => setTimeout(() => cloudPull(true), 3000));
+setInterval(() => { if (document.visibilityState==="visible") cloudPull(); }, 180000);
 // the shared plan lives outside the item screens: on the list, and as a tool on the full-screen plan
 function openSharedPlan(){ openSheet("Shared plan", body => body.append(sharedPlanCard(() => { renderList(); if (MV && cur) renderForm(); }))); }
 function sharedPlanCard(after){
+  if (SYNC) { const st = el("div",{class:"note",role:"status"}), info = () => { const got = kvGet("cloudgot",""), sent = kvGet("cloudsent",""), err = kvGet("clouderr","");
+        st.textContent = err || [got ? "Last got everyone's: "+new Date(got).toLocaleString() : "Not got yet.", sent ? "Yours last sent: "+new Date(sent).toLocaleString()+"." : kvGet("clouddirty",0) ? "Yours will go up when there is signal." : ""].filter(Boolean).join(" "); };
+    info(); const upd = el("button",{type:"button",class:"btn primary block",text:"⇅ Update now"});
+    upd.onclick = async () => { upd.disabled = true; st.textContent = "Updating…"; const n = await cloudPull(true); await cloudPush().catch(()=>{}); info();
+      if (!kvGet("clouderr","")) st.textContent = (n ? n+" update(s) brought in. " : "Up to date. ")+st.textContent; upd.disabled = false; if (after) after(); };
+    const files = el("details",{style:"margin-top:10px"}, el("summary",{text:"No internet for a long time? Use files instead"}));
+    const card = el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
+      el("p",{text:"Everyone's items show on your plan and in your AFM plans, so nobody captures the same thing twice. It updates by itself whenever there is signal: when the app opens, when you open the plan, and a few seconds after you change something. Only the plan is shared (each item's spot, name, Asset ID, make, model and serial), locked with the access code. Entries, scores and photos stay on your device."}),
+      upd, st, files);
+    files.append(filesCard(after)); return card; }
+  return filesCard(after); }
+function filesCard(after){
   const status = el("div",{class:"note",role:"status"}), sent = kvGet("plansent",""), got = kvGet("plangotat","");
   const inp = el("input",{type:"file",accept:".json,.zip,.pdf,application/json,application/zip,application/pdf",multiple:true,hidden:true});
   inp.onchange = async () => { const fs = [...inp.files]; inp.value = ""; if (fs.length) { await getPlanUpdates(fs, status); if (after) after(); } };
@@ -4580,6 +4633,7 @@ async function boot(){
   setTemplate(""); show("list"); renderReader();
   await loadRecords();
   takeSharedFiles().catch(()=>{});
+  setTimeout(() => cloudPull(true), 1500);
   let restored = false; try { restored = await restoreDraft(); } catch(e) {}
   setTimeout(() => { getOcr().catch(()=>{}); }, 2500);
   if (!restored) maybeInstallPopup().then(maybeBioOffer, maybeBioOffer); setTimeout(() => Maps.prefetch(), 4000);   // have the on-phone reader ready before it is needed
