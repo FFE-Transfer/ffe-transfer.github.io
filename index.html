@@ -279,7 +279,9 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
   .sheet .rpal{max-height:42dvh !important}
 }
 .card{position:relative} .card .grip{position:absolute;right:6px;bottom:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:8px;color:var(--muted);font-size:16px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none}
-.card .grip:hover{background:var(--line)} .card.lifted{transform:scale(1.02);box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:3} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
+.card .grip:hover{background:var(--line)} .card.dragging{opacity:.35}
+.dragghost{opacity:.92;box-shadow:0 14px 34px rgba(0,0,0,.35);border-radius:14px;transition:none} .ghostn{position:absolute;top:-10px;right:-10px;min-width:26px;height:26px;border-radius:13px;background:var(--accent);color:var(--accent-ink);font:800 14px var(--body);display:flex;align-items:center;justify-content:center;padding:0 6px}
+.dropline{position:fixed;height:4px;border-radius:2px;background:var(--accent);z-index:999;pointer-events:none} .dropline::before,.dropline::after{content:"";position:absolute;top:-4px;width:12px;height:12px;border-radius:50%;background:var(--accent)} .dropline::before{left:-6px} .dropline::after{right:-6px} .card.lifted{transform:scale(1.02);box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:3} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
 .mapwrap{position:relative} .maptip.item{background:#173d33;border-radius:10px;padding:8px 12px;white-space:normal;max-width:320px;font-weight:500;line-height:1.35} .maptip.item b{display:block;font-size:14px;margin-bottom:2px}
 .maptip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;background:#c46a00;color:#fff;font:700 14px var(--body);padding:5px 12px;border-radius:14px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .pstrip .sph{position:relative;flex:none} .pstrip .sph img{width:84px;height:84px} .pstrip .sph button{position:absolute;top:2px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:13.5px;line-height:1;cursor:pointer}
@@ -2701,7 +2703,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1256";
+const PACK_VERSION = "2026-12-09-1301";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2936,29 +2938,40 @@ DESK.addEventListener && DESK.addEventListener("change", () => { const v = !$("v
 let query = "";
 let selecting = false; const picked = new Set();
 // drag a card to another place in the list (from the ⋮⋮ handle, or after a long press). Drop on the top or bottom half of another card.
-function dragCard(card, r){ const list = $("list"); let tgt = null, after = false, sc = 0; card.classList.add("dragging");
-  const clear = () => list.querySelectorAll(".dropbefore,.dropafter").forEach(x => x.classList.remove("dropbefore","dropafter"));
+// drag cards like PowerPoint's slide sorter: a copy of the card follows the pointer, a line shows where it will go, the list stays still.
+// With several selected, they all move together, in their order.
+function dragCard(card, r){ const list = $("list"); let tgt = null, after = false, sc = 0, dx = null, dy = 0;
+  const keys = selecting && picked.has(r.key) && picked.size > 1 ? records.filter(x => picked.has(x.key)).map(x => x.key) : [r.key];
+  const mine = keys.map(k => list.querySelector('.card[data-key="'+k+'"]')).filter(Boolean); mine.forEach(c => c.classList.add("dragging"));
+  const b0 = card.getBoundingClientRect(), ghost = card.cloneNode(true); ghost.classList.remove("dragging","lifted","pressing"); ghost.classList.add("dragghost");
+  Object.assign(ghost.style, {position:"fixed", left:"0", top:"0", width:b0.width+"px", margin:"0", pointerEvents:"none", zIndex:"1000"});
+  if (keys.length > 1) ghost.append(el("span",{class:"ghostn",text:String(keys.length)}));
+  const line = el("div",{class:"dropline",hidden:true}); document.body.append(ghost, line);
   const noScroll = ev => ev.preventDefault();
-  const mv = ev => { const o = document.elementFromPoint(ev.clientX, ev.clientY), c = o && o.closest(".card");   // over the buttons or a heading: keep the last place
-    if (c===card) { clear(); tgt = null; } else if (c && c.dataset.key) { clear(); const b = c.getBoundingClientRect(); after = ev.clientY > b.top+b.height/2; c.classList.add(after ? "dropafter" : "dropbefore"); tgt = c; }
+  const mv = ev => { if (dx===null) { dx = ev.clientX - b0.left; dy = ev.clientY - b0.top; }
+    ghost.style.transform = "translate("+(ev.clientX-dx)+"px,"+(ev.clientY-dy)+"px) rotate(1.5deg) scale(.94)";
+    const o = document.elementFromPoint(ev.clientX, ev.clientY), c = o && o.closest("#list .card");   // over the buttons or a heading: keep the last place
+    if (c && mine.includes(c)) { tgt = null; line.hidden = true; }
+    else if (c && c.dataset.key) { const b = c.getBoundingClientRect(); after = ev.clientY > b.top+b.height/2; tgt = c;
+      Object.assign(line.style, {left:b.left+"px", width:b.width+"px", top:((after ? b.bottom : b.top) - 2 + (after ? 4 : -4))+"px"}); line.hidden = false; }
     cancelAnimationFrame(sc); const vh = window.innerHeight; if (ev.clientY < 90 || ev.clientY > vh-90) { const d = ev.clientY < 90 ? -12 : 12; const step = () => { document.scrollingElement.scrollBy(0, d); const v = $("view-list"); if (v && v.scrollBy) v.scrollBy(0, d); sc = requestAnimationFrame(step); }; sc = requestAnimationFrame(step); } };
   const up = () => { cancelAnimationFrame(sc); window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); window.removeEventListener("touchmove", noScroll, {passive:false});
-    card.classList.remove("dragging","lifted"); clear(); if (tgt) moveAsset(r.key, tgt.dataset.key, after); };
+    ghost.remove(); line.remove(); mine.forEach(c => c.classList.remove("dragging","lifted")); card.classList.remove("dragging","lifted"); if (tgt) moveAssets(keys, tgt.dataset.key, after); };
   window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); window.addEventListener("touchmove", noScroll, {passive:false});
   return mv; }
 let SWALLOW_CLICK = 0;
 function holdToSelect(card, r){
-  let t = 0, held = false, x0 = 0, y0 = 0, dragging = false;
+  let t = 0, held = false, x0 = 0, y0 = 0, dragging = false, down = false;   // down: this press started on this card
   const cancel = () => { clearTimeout(t); card.classList.remove("pressing"); };
-  card.addEventListener("pointerdown", e => { if (e.button>0) return; held = false; dragging = false; x0 = e.clientX; y0 = e.clientY; card.classList.add("pressing");
+  card.addEventListener("pointerdown", e => { if (e.button>0) return; down = true; window.addEventListener("pointerup", () => { down = false; }, {once:true}); held = false; dragging = false; x0 = e.clientX; y0 = e.clientY; card.classList.add("pressing");
     t = setTimeout(() => { held = true; card.classList.remove("pressing"); card.classList.add("lifted"); try { navigator.vibrate && navigator.vibrate(30); } catch(x) {} }, 550); });
   // held, then moved: it is being moved up or down. Held and let go without moving: select it (to delete).
   card.addEventListener("touchmove", e => { if (held) e.preventDefault(); }, {passive:false});
-  card.addEventListener("pointermove", e => { const far = Math.abs(e.clientX-x0)>10 || Math.abs(e.clientY-y0)>10;
+  card.addEventListener("pointermove", e => { if (!down) return; const far = Math.abs(e.clientX-x0)>10 || Math.abs(e.clientY-y0)>10;
     // with a mouse (PC): just press and drag, no need to hold first
-    if (!held && far && e.pointerType==="mouse" && (e.buttons & 1) && !dragging && !selecting && !query.trim()) { cancel(); held = true; dragging = true; card.classList.add("lifted"); dragCard(card, r)(e); return; }
+    if (!held && far && e.pointerType==="mouse" && (e.buttons & 1) && !dragging && (!selecting || picked.has(r.key)) && !query.trim()) { cancel(); held = true; dragging = true; card.classList.add("lifted"); dragCard(card, r)(e); return; }
     if (!held) { if (far) cancel(); return; }
-    if (!dragging && far && !selecting && !query.trim()) { dragging = true; dragCard(card, r)(e); } });
+    if (!dragging && far && (!selecting || picked.has(r.key)) && !query.trim()) { dragging = true; dragCard(card, r)(e); } });
   card.addEventListener("pointerup", () => { cancel(); if (held && !dragging) { card.classList.remove("lifted"); if (!selecting) picked.clear(); selecting = true; picked.add(r.key); SWALLOW_CLICK = Date.now()+500; renderList(); } if (dragging) SWALLOW_CLICK = Date.now()+500; });
   for (const ev of ["pointerleave","pointercancel"]) card.addEventListener(ev, () => { if (!held) cancel(); });
   card.addEventListener("contextmenu", e => e.preventDefault());
@@ -3018,10 +3031,13 @@ async function deletePicked(){
   toast(left.length ? left.length+" could not be deleted. Try again." : (one ? "Deleted." : list.length+" assets deleted."));
 }
 const ordOf = r => (typeof r.ord==="number") ? r.ord : (Date.parse(r.createdAt)||0);
-async function moveAsset(key, tkey, after){ const a = records.findIndex(r => r.key===key); if (a<0 || key===tkey) return; const [r] = records.splice(a, 1);
-  let t = records.findIndex(x => x.key===tkey); if (t<0) { records.splice(a, 0, r); return; } t = after ? t+1 : t; records.splice(t, 0, r);
-  const prev = records[t-1], next = records[t+1]; r.ord = prev && next ? (ordOf(prev)+ordOf(next))/2 : prev ? ordOf(prev)+1000 : next ? ordOf(next)-1000 : ordOf(r);
-  try { const saved = await Store.put(r); records[records.indexOf(r)] = saved; } catch(e) {} renderList(); }
+async function moveAssets(keys, tkey, after){ if (keys.includes(tkey)) return; const moving = records.filter(r => keys.includes(r.key)); if (!moving.length) return;
+  const rest = records.filter(r => !keys.includes(r.key)); let t = rest.findIndex(x => x.key===tkey); if (t<0) return; t = after ? t+1 : t;
+  const prev = rest[t-1], next = rest[t], lo = prev ? ordOf(prev) : (next ? ordOf(next)-1000*(moving.length+1) : 0), hi = next ? ordOf(next) : lo+1000*(moving.length+1);
+  moving.forEach((r, i) => r.ord = lo + (hi-lo)*(i+1)/(moving.length+1));
+  records.splice(0, records.length, ...rest.slice(0, t), ...moving, ...rest.slice(t));
+  for (const r of moving) { try { const saved = await Store.put(r); records[records.indexOf(r)] = saved; } catch(e) {} } renderList(); }
+const moveAsset = (key, tkey, after) => moveAssets([key], tkey, after);
 function renderList(){
   for (const k of [...picked]) if (!records.some(r=>r.key===k)) picked.delete(k);
   if (selecting && !records.length) selecting = false;
