@@ -2701,7 +2701,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1249";
+const PACK_VERSION = "2026-12-09-1256";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2955,6 +2955,8 @@ function holdToSelect(card, r){
   // held, then moved: it is being moved up or down. Held and let go without moving: select it (to delete).
   card.addEventListener("touchmove", e => { if (held) e.preventDefault(); }, {passive:false});
   card.addEventListener("pointermove", e => { const far = Math.abs(e.clientX-x0)>10 || Math.abs(e.clientY-y0)>10;
+    // with a mouse (PC): just press and drag, no need to hold first
+    if (!held && far && e.pointerType==="mouse" && (e.buttons & 1) && !dragging && !selecting && !query.trim()) { cancel(); held = true; dragging = true; card.classList.add("lifted"); dragCard(card, r)(e); return; }
     if (!held) { if (far) cancel(); return; }
     if (!dragging && far && !selecting && !query.trim()) { dragging = true; dragCard(card, r)(e); } });
   card.addEventListener("pointerup", () => { cancel(); if (held && !dragging) { card.classList.remove("lifted"); if (!selecting) picked.clear(); selecting = true; picked.add(r.key); SWALLOW_CLICK = Date.now()+500; renderList(); } if (dragging) SWALLOW_CLICK = Date.now()+500; });
