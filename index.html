@@ -2720,7 +2720,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-0951";
+const PACK_VERSION = "2026-12-10-0955";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4499,16 +4499,15 @@ setInterval(() => { if (document.visibilityState==="visible") cloudPull(); }, 18
 // the shared plan lives outside the item screens: on the list, and as a tool on the full-screen plan
 function openSharedPlan(){ openSheet("Shared plan", body => body.append(sharedPlanCard(() => { renderList(); if (MV && cur) renderForm(); }))); }
 function sharedPlanCard(after){
-  if (SYNC) { const st = el("div",{class:"note",role:"status"}), info = () => { const got = kvGet("cloudgot",""), sent = kvGet("cloudsent",""), err = kvGet("clouderr","");
-        st.textContent = err || [got ? "Last got everyone's: "+new Date(got).toLocaleString() : "Not got yet.", sent ? "Yours last sent: "+new Date(sent).toLocaleString()+"." : kvGet("clouddirty",0) ? "Yours will go up when there is signal." : ""].filter(Boolean).join(" "); };
-    info(); const upd = el("button",{type:"button",class:"btn primary block",text:"⇅ Update now"});
+  if (SYNC) { const st = el("div",{class:"note",role:"status"}), when = t => { const d = new Date(t), today = d.toDateString()===new Date().toDateString(); return (today ? "" : d.toLocaleDateString([], {day:"numeric", month:"short"})+" ")+d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}); };
+    const info = () => { const got = kvGet("cloudgot",""), sent = kvGet("cloudsent",""), err = kvGet("clouderr","");
+      st.textContent = err || [got ? "Updated "+when(got)+"." : "Not updated yet.", kvGet("clouddirty",0) ? "Your changes go up when there is signal." : sent ? "Yours sent "+when(sent)+"." : ""].filter(Boolean).join(" "); };
+    info(); const upd = el("button",{type:"button",class:"btn block",text:"⇅ Update now"});
     upd.onclick = async () => { upd.disabled = true; st.textContent = "Updating…"; const n = await cloudPull(true); await cloudPush().catch(()=>{}); info();
-      if (!kvGet("clouderr","")) st.textContent = (n ? n+" update(s) brought in. " : "Up to date. ")+st.textContent; upd.disabled = false; if (after) after(); };
-    const files = el("details",{style:"margin-top:10px"}, el("summary",{text:"No internet for a long time? Use files instead"}));
-    const card = el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
-      el("p",{text:"Everyone's items show on your plan and in your AFM plans, so nobody captures the same thing twice. It updates by itself whenever there is signal: when the app opens, when you open the plan, and a few seconds after you change something. Only the plan is shared (each item's spot, name, Asset ID, make, model and serial), locked with the access code. Entries, scores and photos stay on your device."}),
-      upd, st, files);
-    files.append(filesCard(after)); return card; }
+      if (!kvGet("clouderr","") && n) st.textContent = n+" update(s) brought in. "+st.textContent; upd.disabled = false; if (after) after(); };
+    return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
+      el("p",{text:"Updates by itself whenever there is signal. Everyone's items show on your plan and in your AFM plans. Your entries, scores and photos stay on this device."}),
+      st, upd); }
   return filesCard(after); }
 function filesCard(after){
   const status = el("div",{class:"note",role:"status"}), sent = kvGet("plansent",""), got = kvGet("plangotat","");
