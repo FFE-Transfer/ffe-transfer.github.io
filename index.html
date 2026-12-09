@@ -280,7 +280,8 @@ button.mapfwhere{border:0;background:rgba(255,255,255,.08);color:#fff;border-rad
 }
 .card{position:relative} .card .grip{position:absolute;right:6px;bottom:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:8px;color:var(--muted);font-size:16px;letter-spacing:-3px;cursor:grab;touch-action:none;user-select:none}
 .card .grip:hover{background:var(--line)} .card.dragging{opacity:.35}
-.dragghost{opacity:.92;box-shadow:0 14px 34px rgba(0,0,0,.35);border-radius:14px;transition:none} .ghostn{position:absolute;top:-10px;right:-10px;min-width:26px;height:26px;border-radius:13px;background:var(--accent);color:var(--accent-ink);font:800 14px var(--body);display:flex;align-items:center;justify-content:center;padding:0 6px}
+.dragghost{display:flex;gap:6px;align-items:center;max-width:260px;padding:6px 12px;border-radius:10px;background:var(--surface);color:var(--ink);border:2px solid var(--accent);font:700 14px var(--body);box-shadow:0 6px 18px rgba(0,0,0,.25);opacity:.95;white-space:nowrap}
+.dragghost > span:first-child{overflow:hidden;text-overflow:ellipsis} .ghostn{background:var(--accent);color:var(--accent-ink);border-radius:8px;padding:1px 7px;font-size:12px}
 .dropline{position:fixed;height:4px;border-radius:2px;background:var(--accent);z-index:999;pointer-events:none} .dropline::before,.dropline::after{content:"";position:absolute;top:-4px;width:12px;height:12px;border-radius:50%;background:var(--accent)} .dropline::before{left:-6px} .dropline::after{right:-6px} .card.lifted{transform:scale(1.02);box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:3} .card.dragging{opacity:.55} .card.dropbefore{box-shadow:0 -4px 0 var(--accent)} .card.dropafter{box-shadow:0 4px 0 var(--accent)}
 .mapwrap{position:relative} .maptip.item{background:#173d33;border-radius:10px;padding:8px 12px;white-space:normal;max-width:320px;font-weight:500;line-height:1.35} .maptip.item b{display:block;font-size:14px;margin-bottom:2px}
 .maptip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;background:#c46a00;color:#fff;font:700 14px var(--body);padding:5px 12px;border-radius:14px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25)}
@@ -2703,7 +2704,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-09-1301";
+const PACK_VERSION = "2026-12-09-1311";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -2943,13 +2944,13 @@ let selecting = false; const picked = new Set();
 function dragCard(card, r){ const list = $("list"); let tgt = null, after = false, sc = 0, dx = null, dy = 0;
   const keys = selecting && picked.has(r.key) && picked.size > 1 ? records.filter(x => picked.has(x.key)).map(x => x.key) : [r.key];
   const mine = keys.map(k => list.querySelector('.card[data-key="'+k+'"]')).filter(Boolean); mine.forEach(c => c.classList.add("dragging"));
-  const b0 = card.getBoundingClientRect(), ghost = card.cloneNode(true); ghost.classList.remove("dragging","lifted","pressing"); ghost.classList.add("dragghost");
-  Object.assign(ghost.style, {position:"fixed", left:"0", top:"0", width:b0.width+"px", margin:"0", pointerEvents:"none", zIndex:"1000"});
-  if (keys.length > 1) ghost.append(el("span",{class:"ghostn",text:String(keys.length)}));
+  // a small tag with the item's name follows the pointer (not a copy of the whole card)
+  const b0 = card.getBoundingClientRect(), ghost = el("div",{class:"dragghost"}, el("span",{text:(r.name || r.icsName || "Asset").split(",")[0]}), keys.length > 1 ? el("span",{class:"ghostn",text:"+"+(keys.length-1)}) : "");
+  Object.assign(ghost.style, {position:"fixed", left:"0", top:"0", pointerEvents:"none", zIndex:"1000"});
   const line = el("div",{class:"dropline",hidden:true}); document.body.append(ghost, line);
   const noScroll = ev => ev.preventDefault();
   const mv = ev => { if (dx===null) { dx = ev.clientX - b0.left; dy = ev.clientY - b0.top; }
-    ghost.style.transform = "translate("+(ev.clientX-dx)+"px,"+(ev.clientY-dy)+"px) rotate(1.5deg) scale(.94)";
+    ghost.style.transform = "translate("+(ev.clientX+14)+"px,"+(ev.clientY-14)+"px)";
     const o = document.elementFromPoint(ev.clientX, ev.clientY), c = o && o.closest("#list .card");   // over the buttons or a heading: keep the last place
     if (c && mine.includes(c)) { tgt = null; line.hidden = true; }
     else if (c && c.dataset.key) { const b = c.getBoundingClientRect(); after = ev.clientY > b.top+b.height/2; tgt = c;
