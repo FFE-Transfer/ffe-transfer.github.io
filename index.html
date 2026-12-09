@@ -2746,7 +2746,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1029";
+const PACK_VERSION = "2026-12-10-1035";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -4224,7 +4224,7 @@ async function everyoneList(){
   const me = whoAmI(), all = await cloudEntries(), by = new Map(), dups = [], seen = new Map(), out = [];
   const put = (e, who) => { const o = by.get(e.key); if (!o || String(e.updatedAt||"") > String(o.e.updatedAt||"")) by.set(e.key, {e, who}); };
   for (const r of records.filter(isMineAny)) put(r, me || "this device");
-  for (const f of Object.values(all)) for (const e of f.entries||[]) put(Object.assign({}, e, {photos:(e._ph||[]).map(path => ({cloud:path}))}), f.by || "another device");
+  for (const f of Object.values(all)) for (const e of f.entries||[]) put(Object.assign({}, e, {photos:[]}), f.by || "another device");
   const real = v => { v = String(v||"").trim().toUpperCase(); return v && !/^(NIL|N\/A|NA|-|UNKNOWN)$/.test(v) ? v : ""; };
   for (const x of [...by.values()].sort((a,b) => String(b.e.updatedAt||"").localeCompare(String(a.e.updatedAt||"")))) {
     const k = real(x.e.id) ? "id:"+lkNorm(x.e.id) : real(x.e.serial) ? "sn:"+real(x.e.serial) : "";
@@ -4251,7 +4251,6 @@ async function doExportAll(btn, status, withPhotos){
             if (b) zip.file(top+names[k], (await within(stampPhoto(b, e, p, () => {}), 15000)) || b); else lost++; } }
         const rooms = new Set(out.map(e => roomCode(e.roomNo)).filter(Boolean)), all = await cloudEntries(), rp = {};
         for (const [rc, L] of Object.entries(ROOM_PH||{})) if (rooms.has(rc)) (rp[rc] = rp[rc] || []).push(...L);
-        for (const f of Object.values(all)) for (const [rc, L] of Object.entries(f.roomPh||{})) if (rooms.has(rc)) (rp[rc] = rp[rc] || []).push(...L.map(path => ({cloud:path})));
         for (const [rc, L] of Object.entries(rp)) { let k = 0; for (const p of L) { status.textContent = "Collecting room photos of "+roomLabel(rc)+"…";
             const b = p.cloud ? await within(cloudPhotoGet(p.cloud), 30000) : await within(Store.photoBlob(p), 15000); if (!b) { lost++; continue; }
             zip.file(top+"Photos/"+roomDir(rc)+"/"+winSafe(rc,20)+" room photo "+(++k)+".jpg", (await within(stampPhoto(b, {roomNo:rc}, p, () => {}), 15000)) || b); } }
@@ -4260,7 +4259,7 @@ async function doExportAll(btn, status, withPhotos){
       blob = await zip.generateAsync({type:"blob", compression:withPhotos ? "STORE" : "DEFLATE", mimeType:"application/zip"}); name = TEXT.appName+" - "+today()+" - "+(withPhotos ? "with photos" : "Excel")+".zip"; }
     await saveFile(name, blob);
     const dn = dups.slice(0, 8).map(d => (d.e.id || d.e.serial)+" ("+(d.e.roomNo||"?")+" by "+d.who+"; kept "+(d.kept.e.roomNo||"?")+" by "+d.kept.who+")").join("; ");
-    status.textContent = "Saved “"+name+"”: "+out.length+" item(s) from "+people+" "+(people===1?"person or device":"people or devices")+"."+(dups.length ? " "+dups.length+" duplicate(s) left out, the newer one kept: "+dn+(dups.length>8?"…":"")+"." : " No duplicates found.")+(lost ? " "+lost+" photo(s) are not in the shared plan yet (still going up from that device) and are missing." : "")+(noPlans ? " The plan page could not be made." : ""); addSendBtn(status);
+    status.textContent = "Saved “"+name+"”: "+out.length+" item(s) from "+people+" "+(people===1?"person or device":"people or devices")+"."+(dups.length ? " "+dups.length+" duplicate(s) left out, the newer one kept: "+dn+(dups.length>8?"…":"")+"." : " No duplicates found.")+(lost ? " "+lost+" photo(s) could not be read on this device." : "")+" Photos are the ones on this device: photos stay on the device that took them."+(noPlans ? " The plan page could not be made." : ""); addSendBtn(status);
   } catch(e) { status.textContent = "The file could not be made just now. Try again."; }
   finally { btn.disabled = false; btn.textContent = label; } }
 async function doExport(kind, btn, status){
@@ -4315,7 +4314,7 @@ function openMasterExport(){
     b1.onclick = () => doExportAll(b1, status, true); b2.onclick = () => doExportAll(b2, status, false);
     body.append(
       el("div",{class:"opt"}, el("h3",{text:"Excel and photos"}), el("p",{text:"One ZIP file:"}),
-        el("pre",{class:"tree",text:"├─ Excel (everyone's items)\n"+(MAPS ? "├─ AFM plans - item locations (HTML, opens in a browser)\n" : "")+"└─ Photos/\n   ├─ <room, e.g. MD043 Office>/   (room photos)\n   │  ├─ 001 <asset name> - <space ID>/   (item photos)\n   │  └─ …\n   └─ …"}), b1),
+        el("pre",{class:"tree",text:"├─ Excel (everyone's items)\n"+(MAPS ? "├─ AFM plans - item locations (HTML, opens in a browser)\n" : "")+"└─ Photos/   (the ones taken on this device)\n   ├─ <room, e.g. MD043 Office>/   (room photos)\n   │  ├─ 001 <asset name> - <space ID>/   (item photos)\n   │  └─ …\n   └─ …"}), b1),
       MAPS ? el("div",{class:"opt"}, el("h3",{text:"AFM plans"}), el("p",{text:"One page with every plan that has items. It opens in any browser (Edge, Chrome, Safari) with no app or internet: zoom in, tap a number to open a group, and tap or hover an item for its name, Asset ID, make, model and serial."}),
         (() => { const b = el("button",{type:"button",class:"btn block",text:"Save the plan (HTML)"}); b.onclick = () => savePlans(b, status); return b; })()) : null,
       el("div",{class:"opt"}, el("h3",{text:"Excel only"}), el("p",{text:"Each opens on a READ ME sheet; the data sheet to copy from is the next tab."}), b2,
@@ -4495,9 +4494,9 @@ async function planZip(){ const zip = new JSZip(); zip.file("backup.json", await
 async function planData(){   // the plan only: each item's spot with its name, Asset ID, make, model, serial and room. No list entries, scores or photos.
   const me = whoAmI() || "device", mine = records.map(r => othersMark(r, me)).filter(Boolean).map(m => Object.assign(m, {from:me}));
   const keys = new Set(mine.map(m => m.key)), arc = (await arcGet().catch(()=>[])).filter(a => !keys.has(a.key) && !a.from);   // other people's spots are theirs to send
-  const entries = records.filter(isMineAny).map(r => { const c = JSON.parse(JSON.stringify(r)); c._np = (r.photos||[]).length; c._ph = (r.photos||[]).filter(p => !p.evidence).map(p => photoPath(r, p)); delete c.photos; delete c._removed; return c; });
-  const roomPh = {}; for (const [rc, P] of Object.entries(ROOM_PH||{})) if ((P||[]).length) roomPh[rc] = P.map(p => roomPhotoPath(rc, p));   // full entries, only for the everyone's-Excel export: never put into anyone's list
-  return {app:TEXT.appName, ns:NS, kind:"plan", v:3, made:new Date().toISOString(), by:me, records:[], entries, roomPh, marks:mine.concat(arc), gone:{marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
+  const entries = records.filter(isMineAny).map(r => { const c = JSON.parse(JSON.stringify(r)); c._np = (r.photos||[]).length; delete c.photos; delete c._removed; return c; });
+   // full entries, only for the everyone's-Excel export: never put into anyone's list
+  return {app:TEXT.appName, ns:NS, kind:"plan", v:3, made:new Date().toISOString(), by:me, records:[], entries, marks:mine.concat(arc), gone:{marks:await goneGet("marks")}, scales:SCALES, roomsDone:ROOMS_DONE}; }
 /* On a computer (Chrome or Edge), the OneDrive folder synced to the computer can be linked once: Sync then writes your file into it
    and brings in everyone else's, with no saving or uploading by hand. Phones keep the Send / Get buttons. */
 let PLAN_DIR = null;
@@ -4566,7 +4565,7 @@ async function cloudPull(force){
     if (n) { renderList(); if (MV && cur) renderForm(); toast(n+" update(s) from the shared plan."); }
     ownDupCheck().catch(()=>{});
   } catch(e) { cloudErr(-1); } finally { cloudBusy = false; }
-  if (kvGet("clouddirty", 0)) cloudPush().catch(()=>{}); else cloudPhotosUp().catch(()=>{});
+  if (kvGet("clouddirty", 0)) cloudPush().catch(()=>{}); else cloudPhotosGone().catch(()=>{});
   return n; }
 async function cloudEntries(){ return (await Store.getKV("cloudEntries").catch(()=>null)) || {}; }
 // items in this device's list that are really your other device's (brought in from its file before): offer to keep them there only
@@ -4590,7 +4589,7 @@ async function cloudPush(){
   let r = await put(kvGet("cloudsha", ""));
   if (r.status===409 || r.status===422) { const h = await gh("plan/"+name); r = await put(h.ok ? (await h.json()).sha : ""); }
   if (r.ok) { kvSet("cloudsha", (await r.json()).content.sha); kvSet("clouddirty", 0); kvSet("cloudsent", new Date().toISOString()); cloudErr(0); } else { kvSet("clouddirty", 1); cloudErr(r.status); return; }
-  cloudPhotosUp().catch(()=>{}); }
+  cloudPhotosGone().catch(()=>{}); }
 /* photos go up too (smaller copies, locked like the plan), a few at a time in the background, so the full export
    (Excel and photos) can be made on any device with no cable or copying between them */
 const ghPath = p => p.split("/").map(encodeURIComponent).join("/");
@@ -4605,18 +4604,13 @@ async function shrinkPhoto(blob){ try { const bm = await createImageBitmap(blob)
     return await new Promise(res => c.toBlob(b => res(b || blob), "image/jpeg", 0.82)); } catch(e) { return blob; } }
 let photoBusy = false, photoT = null;
 const photosLeft = () => { const done = kvGet("cloudph", {}); return photoJobs().filter(j => !done[j.path]).length; };
-async function cloudPhotosUp(){
-  if (!SYNC || photoBusy || !navigator.onLine) return; photoBusy = true;
-  try { const done = kvGet("cloudph", {}); let n = 0;
-    for (const j of photoJobs()) { if (done[j.path]) continue; if (n >= 12) break;
-      const b = await Store.photoBlob(j.p).catch(()=>null); if (!b) { done[j.path] = 1; continue; }
-      const u = new Uint8Array(await (await shrinkPhoto(b)).arrayBuffer()), iv = crypto.getRandomValues(new Uint8Array(12));
-      const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, await cloudKey(), u)), all = new Uint8Array(12+ct.length); all.set(iv); all.set(ct, 12);
-      const r = await gh(ghPath(j.path), {method:"PUT", body:JSON.stringify({message:"Photo", content:u8b64(all)})});
-      if (r.ok || r.status===422) { done[j.path] = 1; kvSet("cloudph", done); n++; } else break; }
-    kvSet("cloudph", done);
-  } finally { photoBusy = false; }
-  clearTimeout(photoT); if (photosLeft()) photoT = setTimeout(() => cloudPhotosUp().catch(()=>{}), 15000); }
+async function cloudPhotosUp(){ return; }   // photos stay on the device that took them
+// photos must not be in the shared store: take away any this device put there before
+async function cloudPhotosGone(){
+  if (!SYNC || !navigator.onLine) return; const done = kvGet("cloudph", {}), paths = Object.keys(done); if (!paths.length) return;
+  for (const path of paths) { try { const h = await gh(ghPath(path)); if (h.status===404) { delete done[path]; continue; } if (!h.ok) break;
+      const r = await gh(ghPath(path), {method:"DELETE", body:JSON.stringify({message:"Remove photo", sha:(await h.json()).sha})}); if (r.ok || r.status===404) delete done[path]; else break; } catch(e) { break; }
+    kvSet("cloudph", done); } }
 async function cloudPhotoGet(path){ const r = await gh(ghPath(path), {headers:{Accept:"application/vnd.github.raw+json"}}); if (!r.ok) return null;
   const u = new Uint8Array(await r.arrayBuffer()); try { return new Blob([await crypto.subtle.decrypt({name:"AES-GCM", iv:u.slice(0,12)}, await cloudKey(), u.slice(12))], {type:"image/jpeg"}); } catch(e) { return null; } }
 
@@ -4627,12 +4621,12 @@ function openSharedPlan(){ openSheet("Shared plan", body => body.append(sharedPl
 function sharedPlanCard(after){
   if (SYNC) { const st = el("div",{class:"note",role:"status"}), when = t => { const d = new Date(t), today = d.toDateString()===new Date().toDateString(); return (today ? "" : d.toLocaleDateString([], {day:"numeric", month:"short"})+" ")+d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}); };
     const info = () => { const got = kvGet("cloudgot",""), sent = kvGet("cloudsent",""), err = kvGet("clouderr","");
-      const left = photosLeft(); st.textContent = err || [got ? "Updated "+when(got)+"." : "Not updated yet.", kvGet("clouddirty",0) ? "Your changes go up when there is signal." : sent ? "Yours sent "+when(sent)+"." : "", left ? left+" photo(s) still going up." : ""].filter(Boolean).join(" "); };
+      const left = photosLeft(); st.textContent = err || [got ? "Updated "+when(got)+"." : "Not updated yet.", kvGet("clouddirty",0) ? "Your changes go up when there is signal." : sent ? "Yours sent "+when(sent)+"." : "", ""].filter(Boolean).join(" "); };
     info(); const upd = el("button",{type:"button",class:"btn block",text:"⇅ Update now"});
     upd.onclick = async () => { upd.disabled = true; st.textContent = "Updating…"; const n = await cloudPull(true); await cloudPush().catch(()=>{}); info();
       if (!kvGet("clouderr","") && n) st.textContent = n+" update(s) brought in. "+st.textContent; upd.disabled = false; if (after) after(); };
     return el("div",{class:"opt"}, el("h3",{text:"Shared plan"}),
-      el("p",{text:"Updates by itself whenever there is signal. Everyone's items show on the plan. Your entries and photos go up too, locked with the access code, so the full Excel and photos can be saved on any device (Export, Everyone's items) with no cable or copying. Other people's entries never come into your list."}),
+      el("p",{text:"Updates by itself whenever there is signal. Everyone's items show on the plan, and everyone's entries go into the master Excel (Export), locked with the access code. Photos never leave this device. Other people's entries never come into your list."}),
       st, upd); }
   return filesCard(after); }
 function filesCard(after){
@@ -4686,7 +4680,7 @@ function openHelp(){
       ...(whoAmI() ? [el("p",{class:"note",text:"Unlocked as "+whoAmI()+". New assets are marked as captured by "+whoAmI()+"."})] : []),
       installCard(), sharedPlanCard(), backupCard(), photoReadCard(), await bioCard(),
       el("div",{class:"opt"}, el("h3",{text:"Where your work is kept"}),
-        el("p",{text:(SYNC ? "Assets and photos are kept on this device, and a locked copy goes to the shared plan (a private store only the app can open), so the full export can be made on any device. " : "Assets and photos are stored on this device only, inside this app. ")+("Photos are read on this device.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
+        el("p",{text:(SYNC ? "Photos are kept on this device only. Your entries also go, locked, to the shared plan (a private store only the app can open) for the plan and the master Excel. " : "Assets and photos are stored on this device only, inside this app. ")+("Photos are read on this device.")+" Removing the app or clearing the browser's site data can delete them, so tap Back up now at the end of each day: the backup file stays in Downloads even if the app is removed."})),
       el("div",{class:"opt"}, el("h3",{text:"Getting the data into "+TEXT.target}),
         el("ol",{class:"steps"},
           el("li",{text:"Tap Export and save the file on this device. It is a working copy, not the final upload file."}),
