@@ -1309,7 +1309,7 @@ function footprint(e){   // width and depth in mm: the item's own sizes if typed
   return [500,500]; }
 // ---- item shapes (AusHFG Standard Components model), real sizes and colours, for the plan outlines and the 3D room view ----
 let SHAPES = null, SHAPES_P = null;
-function loadShapes(){ if (SHAPES) return Promise.resolve(SHAPES); if (!SHAPES_P) SHAPES_P = fetch("lib/shapes-v1.json").then(r => r.ok ? r.json() : null).then(j => (SHAPES = j)).catch(() => { SHAPES_P = null; return null; }); return SHAPES_P; }
+function loadShapes(){ if (SHAPES) return Promise.resolve(SHAPES); if (!SHAPES_P) SHAPES_P = fetch("lib/shapes-v2.json").then(r => r.ok ? r.json() : null).then(j => (SHAPES = j)).catch(() => { SHAPES_P = null; return null; }); return SHAPES_P; }
 const codeOf = e => String(e.ics || e.icsCode || e.drawnCode || "");
 const protoOf = e => { const k = SHAPES && SHAPES.map[codeOf(e)]; return k ? SHAPES.protos[k] : null; };
 function ownDims(e){ const s = String(e.dims||""), p = s.match(/^\s*(\d{2,4})\s*[x×*]\s*(\d{2,4})(?:\s*[x×*]\s*(\d{2,4}))?/), g = re => { const m = s.match(re); return m ? +m[1] : 0; };
@@ -1328,10 +1328,14 @@ const KIND_H = [[/WORKSTATION|DESK|TABLE(?!: coffee)|BENCH/i,720],[/CHAIR|STOOL/
 function itemSize(e){ const pr = protoOf(e), own = ownDims(e), std = stdDims(e), nm = String(e.icsName || e.name || "");
   const useStd = !(own[0] || own[1] || own[2]) || dimsClose(own, std), fp = footprint(e);
   let w = (useStd ? std[0] : own[0]) || std[0] || fp[0], d = (useStd ? std[1] : own[1]) || std[1] || fp[1], h = (useStd ? std[2] : own[2]) || std[2] || ((KIND_H.find(([re]) => re.test(nm))||[0,800])[1]);
-  if (pr && (w > d) !== (pr.w > pr.d) && Math.abs(w-d) > 30) [w, d] = [d, w];   // the long side goes along the model's long side
-  return {w, d, h, pr, std:useStd}; }
+  const cn = nm.match(/(\d{3,4})\/(\d{3,4})W\s*x\s*(\d{3,4})D/i); let arm = 0;   // corner workstation: both arms and their depth
+  if (cn && !(own[0] && !useStd)) { w = +cn[1]; d = +cn[2]; arm = +cn[3]; }
+  let use = pr; if (pr && (w > d) !== (pr.w > pr.d) && Math.abs(w-d) > 30) [w, d] = [d, w];   // the long side goes along the model's long side
+  if (pr && Math.max(Math.abs(w/pr.w-1), Math.abs(d/pr.d-1), Math.abs(h/pr.h-1)) > 0.25) use = null;   // never stretch a model out of shape: a plain shape at the real size instead
+  return {w, d, h, pr:use, std:useStd, arm}; }
 // outline seen from above, in mm around the item's middle, before turning (front at the bottom)
-function itemOutline(e){ const s = itemSize(e); if (!s.pr || !s.pr.fp || !s.pr.fp.length) return {s, polys:[[[-s.w/2,-s.d/2],[s.w/2,-s.d/2],[s.w/2,s.d/2],[-s.w/2,s.d/2]]]};
+function itemOutline(e){ const s = itemSize(e); if (s.arm && !s.pr) { const {w, d, arm:a} = s; return {s, polys:[[[-w/2,-d/2],[w/2,-d/2],[w/2,-d/2+a],[-w/2+a,-d/2+a],[-w/2+a,d/2],[-w/2,d/2]]]}; }
+  if (!s.pr || !s.pr.fp || !s.pr.fp.length) return {s, polys:[[[-s.w/2,-s.d/2],[s.w/2,-s.d/2],[s.w/2,s.d/2],[-s.w/2,s.d/2]]]};
   const kx = s.w/s.pr.w, ky = s.d/s.pr.d; return {s, polys:s.pr.fp.map(P => P.map(([x,y]) => [x*kx, y*ky]))}; }
 // colour of the item: chosen, else read from its photo, else none (a plain colour for its kind)
 const KIND_COL = [[/CHAIR|STOOL/i,"#2f3437"],[/WORKSTATION|DESK|TABLE|BENCH/i,"#d9c39a"],[/PEDESTAL|FILING|CUPBOARD|CABINET|LOCKER/i,"#c9ccce"],[/BOOKCASE|SHELV/i,"#8d9296"],[/BASKET|TRAY/i,"#b9bec2"],
@@ -1353,6 +1357,19 @@ function kidsOf(host, all, toMm){ const n = kindOf(host.e); if (!HOST_RE.test(n)
     if (HOST_RE.test(m) && !/BASKET/i.test(m)) return false;
     const [x, y] = toMm(o.pin), lx = (x-hx)*Math.cos(a) - (y-hy)*Math.sin(a), ly = (x-hx)*Math.sin(a) + (y-hy)*Math.cos(a);
     const pad = iv ? 400 : desk && SEAT_PED.test(m) ? 700 : 100; return Math.abs(lx) <= s.w/2+pad && Math.abs(ly) <= s.d/2+pad; }); }
+// plain shapes for the kind of item (used when the AusHFG model does not have this item): mm, around the middle, front towards +y on the plan
+function plainParts(e, s){ const k = kindOf(e).toUpperCase(), n = String(e.icsName || e.name || "").toUpperCase(), w = s.w, d = s.d, h = s.h, P = [];
+  const box = (x, y, z, sx, sy, sz) => P.push([x, y, z, sx, sy, sz]);   // centre x, y (plan), bottom z; sizes
+  const legs = (x0, y0, x1, y1, t, hh) => { for (const [x, y] of [[x0,y0],[x1,y0],[x0,y1],[x1,y1]]) box(x, y, 0, t, t, hh); };
+  if (/WORKSTATION|DESK|TABLE|BENCH/.test(k)) { const t = 30, a = s.arm || 0;
+    if (a) { box(0, -d/2+a/2, h-t, w, a, t); box(-w/2+a/2, a/2, h-t, a, d-a, t); legs(-w/2+40, -d/2+40, w/2-40, -d/2+a-40, 50, h-t); box(-w/2+40, d/2-40, 0, 50, 50, h-t); box(-w/2+a-40, d/2-40, 0, 50, 50, h-t); }
+    else { box(0, 0, h-t, w, d, t); legs(-w/2+40, -d/2+40, w/2-40, d/2-40, 50, h-t); } }
+  else if (/CHAIR|STOOL/.test(k)) { const sh = Math.min(470, h*0.5); box(0, 0, sh-50, w*0.9, d*0.9, 50); if (!/STOOL/.test(k)) box(0, -d/2+40, sh, w*0.85, 40, h-sh); legs(-w*0.38, -d*0.38, w*0.38, d*0.38, 35, sh-50); }
+  else if (/SHELV|BOOKCASE/.test(k)) { const t = 25, nS = Math.max(2, Math.round(h/400)); box(-w/2+t/2, 0, 0, t, d, h); box(w/2-t/2, 0, 0, t, d, h); box(0, -d/2+t/2, 0, w, t, h);
+    for (let i=0; i<=nS; i++) box(0, 0, Math.min(h-t, i*h/nS), w-2*t, d, t); }
+  else if (/TROLLEY|CART/.test(k)) { for (const z of [150, h*0.5, h-30]) box(0, 0, z, w, d, 30); legs(-w/2+20, -d/2+20, w/2-20, d/2-20, 30, h); }
+  else box(0, 0, 0, w, d, h);
+  return P; }
 const entRec = t => (cur && cur.key===t.key) ? cur : records.find(r => r.key===t.key) || (MV_ARC||[]).find(a => a.key===t.key) || {};
 // lay new items out inside the room without overlapping each other or what is already there (largest first).
 // Desks, cabinets, shelving and beds go against a wall with their back to it; chairs go at a desk (or the bed);
@@ -2377,13 +2394,14 @@ function renderMap(form){
       if (pr) { const kx = s.w/pr.w, ky = s.d/pr.d, kz = s.h/pr.h, p = new Float32Array(pr.v.length);
         for (let i=0; i<pr.v.length; i+=3) { p[i] = (pr.v[i]-pr.w/2)*kx/1000; p[i+1] = pr.v[i+2]*kz/1000; p[i+2] = -(pr.v[i+1]-pr.d/2)*ky/1000; }
         g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(p, 3)); g.setIndex(pr.f); g.computeVertexNormals(); }
-      else { g = new T.BoxGeometry(s.w/1000, s.h/1000, s.d/1000); g.translate(0, s.h/2000, 0); }
-      const m = new T.Mesh(g, new T.MeshLambertMaterial({color:col, side:T.DoubleSide})); m.castShadow = m.receiveShadow = true; m.userData.o = o; m.userData.s = s;
+      else { const A = []; for (const [x, y, z, sx, sy, sz] of plainParts(o.e, s)) { const b = new T.BoxGeometry(sx/1000, sz/1000, sy/1000).toNonIndexed(); b.translate(x/1000, (z+sz/2)/1000, y/1000); A.push(b.getAttribute("position").array); }
+        const p = new Float32Array(A.reduce((n, a) => n+a.length, 0)); let i = 0; for (const a of A) { p.set(a, i); i += a.length; } g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(p, 3)); g.computeVertexNormals(); }
+      const m = new T.Mesh(g, new T.MeshLambertMaterial({color:col, side:T.DoubleSide, shadowSide:T.BackSide})); m.castShadow = m.receiveShadow = true; m.userData.o = o; m.userData.s = s;
       if (sel3 && sel3.q.key===o.q.key) m.material.emissive = new T.Color(0x3d2c00); return m; };
     const ORD = o => /BASKET|TRAY/i.test(o.e.icsName||o.e.name) ? 3 : KIND_TOP.test(o.e.icsName||o.e.name) || /PUMP/i.test(o.e.icsName||o.e.name) ? 2 : 1;
     function build(){ scene = new T.Scene(); scene.background = new T.Color(0xeef1ef); meshes = [];
       scene.add(new T.HemisphereLight(0xffffff, 0xa0a8a4, 0.85)); const sun = new T.DirectionalLight(0xffffff, 0.7); sun.position.set(cx-5, 9, cz+3); sun.target.position.set(cx, 0, cz); scene.add(sun.target);
-      sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, {left:-span, right:span, top:span, bottom:-span}); scene.add(sun);
+      sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03; ren.shadowMap.type = T.PCFSoftShadowMap;   // no stripes from items shading themselves Object.assign(sun.shadow.camera, {left:-span, right:span, top:span, bottom:-span}); scene.add(sun);
       const sh = new T.Shape(); poly.forEach((p, i) => i ? sh.lineTo(p[0], -p[1]) : sh.moveTo(p[0], -p[1])); const fl = new T.Mesh(new T.ShapeGeometry(sh), new T.MeshLambertMaterial({color:0xcfd6d2})); fl.rotation.x = -Math.PI/2; fl.receiveShadow = true; scene.add(fl);
       for (let i=0; i<poly.length; i++) { const a = poly[i], c = poly[(i+1)%poly.length], l = Math.hypot(c[0]-a[0], c[1]-a[1]), w = new T.Mesh(new T.BoxGeometry(l, 0.2, 0.08), new T.MeshLambertMaterial({color:0x7d8783}));   // walls only 0.2 m high: just to see where the room ends
         w.position.set((a[0]+c[0])/2, 0.1, (a[1]+c[1])/2); w.rotation.y = -Math.atan2(c[1]-a[1], c[0]-a[0]); scene.add(w); }
@@ -2920,7 +2938,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1324";
+const PACK_VERSION = "2026-12-10-1446";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
