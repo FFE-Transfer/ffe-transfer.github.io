@@ -1315,8 +1315,9 @@ const loadModel = c => MODELS.get(c) || (MODELS.set(c, Object.assign(fetch("lib/
 const codeOf = e => String(e.ics || e.icsCode || e.drawnCode || "");
 const BYNAME = new Map(), KGRP = [["DESK","WORKSTATION"],["CUPBOARD","CABINET","CREDENZA"],["SHELVING","SHELF","BOOKCASE"],["TROLLEY","CART"],["NOTICEBOARD","WHITEBOARD"]];
 const kgrp = w => { w = String(w||"").toUpperCase().replace(/\d+$/, ""); const g = KGRP.find(g => g.includes(w)); return g ? g[0] : w; };
-function modelKey(e){ const c = codeOf(e); if (!SHAPES) return null; if (SHAPES.map[c]) return SHAPES.map[c];
-  const n = String(e.icsName || e.name || ""); if (!n || /FILING/i.test(n)) return null; if (BYNAME.has(n)) return BYNAME.get(n);
+const DOORED = /^(CUPBOARD|LOCKER|WARDROBE)|^CABINET: (clothes|storage|stationery|key|lockable|tall|cupboard|hazardous)/i;
+function modelKey(e){ const c = codeOf(e), n = String(e.icsName || e.name || ""); if (!SHAPES || /FILING/i.test(n) || DOORED.test(n.trim())) return null; if (SHAPES.map[c]) return SHAPES.map[c];
+  if (!n) return null; if (BYNAME.has(n)) return BYNAME.get(n);
   const k = kgrp(n.split(/[\s:,]/)[0]), cn = /CORNER|L.SHAPED|RETURN|DEGREE/i.test(n), t = new Set(n.toLowerCase().match(/[a-z]{3,}/g) || []); let best = null, bs = -1;
   for (const [pc, p] of Object.entries(SHAPES.protos)) { if (kgrp(p.n.split(" ")[0]) !== k || /CORNER|RETURN|DEGREE/i.test(p.n) !== cn) continue;
     const pt = p.n.toLowerCase().match(/[a-z]{3,}/g) || [], sc = pt.filter(w => t.has(w)).length / (pt.length || 1); if (sc > bs) { bs = sc; best = pc; } }
@@ -1350,7 +1351,7 @@ function itemOutline(e){ const s = itemSize(e); if (s.arm && !s.pr) { const {w, 
 const KIND_COL = [[/^(COMPUTER|DISPLAY|MONITOR|TELEPHONE|PRINTER|KEYBOARD|SCANNER|PHOTOCOPIER|TELEVISION|SCREEN)/i,"#232527"],[/^CHAIR: (visitor|dining|client|meeting)/i,"#9bbfae"],[/^(CHAIR|STOOL|LOUNGE)/i,"#26282a"],
   [/^(WORKSTATION|DESK|TABLE|BENCH|CREDENZA)/i,"#c8843f"],[/^PEDESTAL/i,"#3a3d40"],[/FILING/i,"#f0f0ec"],[/^(CABINET|CUPBOARD|WARDROBE)/i,"#55595d"],[/^LOCKER/i,"#8a9095"],[/^(BOOKCASE|SHELV)/i,"#4a4d50"],[/^(BASKET|TRAY)/i,"#c7c9c6"],
   [/^(WHITEBOARD|NOTICEBOARD)/i,"#fafaf7"],[/^BIN/i,"#3a3d40"],[/^(IV STAND|IV POLE)/i,"#b4b2a9"],[/^(TROLLEY|CART)/i,"#c8cac8"],[/^(BED|COUCH|STRETCHER)/i,"#6f8fb0"],[/^PUMP/i,"#378add"],[/^(FRIDGE|FREEZER|REFRIGERATOR)/i,"#e9e9e4"]];
-const itemCol = e => e.col || ((KIND_COL.find(([re]) => re.test(String(e.icsName || e.name || "").trim())))||[0,"#9bbfae"])[1];
+const itemCol = e => (e.col && /^chosen/.test(e.colFrom||"") ? e.col : "") || ((KIND_COL.find(([re]) => re.test(String(e.icsName || e.name || "").trim())))||[0,"#9bbfae"])[1];
 // the main colour in the middle of a photo (most common shade, ignoring the edges where the room shows)
 async function photoColour(blob, box){ try { const im = await createImageBitmap(blob), S = 64, c = document.createElement("canvas"); c.width = c.height = S;
     const [bx, by, bw, bh] = box || [0, 0, im.width, im.height], x = c.getContext("2d", {willReadFrequently:true}); x.drawImage(im, bx+bw*0.25, by+bh*0.25, bw*0.5, bh*0.5, 0, 0, S, S);
@@ -1371,7 +1372,7 @@ function kidsOf(host, all, toMm){ const n = kindOf(host.e); if (!HOST_RE.test(n)
     const pad = iv ? 400 : desk && SEAT_PED.test(m) ? 700 : 100; return Math.abs(lx) <= s.w/2+pad && Math.abs(ly) <= s.d/2+pad; }); }
 // plain shapes for the kind of item (used when the AusHFG model does not have this item): mm, around the middle, front towards +y on the plan
 function plainParts(e, s){ const k = kindOf(e).toUpperCase(), n = String(e.icsName || e.name || "").toUpperCase(), w = s.w, d = s.d, h = s.h, P = [];
-  const box = (x, y, z, sx, sy, sz) => P.push([x, y, z, sx, sy, sz]);   // centre x, y (plan), bottom z; sizes
+  const box = (x, y, z, sx, sy, sz, tone) => P.push([x, y, z, sx, sy, sz, tone || 1]);   // centre x, y (plan), bottom z; sizes; shade (doors lighter, handles dark)
   const legs = (x0, y0, x1, y1, t, hh) => { for (const [x, y] of [[x0,y0],[x1,y0],[x0,y1],[x1,y1]]) box(x, y, 0, t, t, hh); };
   if (/WORKSTATION|DESK|TABLE|BENCH/.test(k)) { const t = 30, a = s.arm || 0;
     if (a) { box(0, -d/2+a/2, h-t, w, a, t); box(-w/2+a/2, a/2, h-t, a, d-a, t); legs(-w/2+40, -d/2+40, w/2-40, -d/2+a-40, 50, h-t); box(-w/2+40, d/2-40, 0, 50, 50, h-t); box(-w/2+a-40, d/2-40, 0, 50, 50, h-t); }
@@ -1380,7 +1381,14 @@ function plainParts(e, s){ const k = kindOf(e).toUpperCase(), n = String(e.icsNa
   else if (/SHELV|BOOKCASE/.test(k)) { const t = 25, nS = Math.max(2, Math.round(h/400)); box(-w/2+t/2, 0, 0, t, d, h); box(w/2-t/2, 0, 0, t, d, h); box(0, -d/2+t/2, 0, w, t, h);
     for (let i=0; i<=nS; i++) box(0, 0, Math.min(h-t, i*h/nS), w-2*t, d, t); }
   else if (/FILING/.test(n)) { const nd = +((n.match(/(\d)\s*DRAWER/)||[])[1]) || 4, gap = 10, dh = (h-40-gap*(nd+1))/nd; box(0, -10, 0, w, d-20, h);
-    for (let i=0; i<nd; i++) { const z = 40 + gap + i*(dh+gap); box(0, d/2-10, z, w-20, 20, dh); box(0, d/2+12, z+dh*0.7, w*0.35, 24, 22); } }
+    for (let i=0; i<nd; i++) { const z = 40 + gap + i*(dh+gap); box(0, d/2-10, z, w-20, 20, dh, 1.08); box(0, d/2+12, z+dh*0.7, w*0.35, 24, 22, 0.45); } }
+  else if (/^(CUPBOARD|CABINET|LOCKER|WARDROBE)/.test(k)) {   // body, then each door (with a gap round it) and its handle, on the front
+    const nd = +((n.match(/(\d+)\s*-?\s*(?:DOOR|TIER)/)||[])[1]) || (/DOUBLE|TWO|2 DOOR/.test(n) ? 2 : /SINGLE|ONE/.test(n) ? 1 : w >= 700 ? 2 : 1);
+    const cols = /LOCKER/.test(k) ? (nd>4 ? 2 : 1) : Math.min(nd, nd>2 ? Math.ceil(nd/2) : nd), rows = Math.ceil(nd/cols), base = /UNDERBENCH|UNDER BENCH/.test(n) ? 0 : 60, g = 8;
+    box(0, -10, 0, w, d-20, h, 0.82); if (base) box(0, d/2-30, 0, w-40, 20, base, 0.5);
+    const dw = (w-g*(cols+1))/cols, dh = (h-base-g*(rows+1))/rows;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols && r*cols+c < nd; c++) { const x = -w/2 + g + dw/2 + c*(dw+g), z = base + g + r*(dh+g);
+      box(x, d/2-8, z, dw, 16, dh, 1.15); const hx = cols===2 && rows===1 ? (c===0 ? x+dw/2-40 : x-dw/2+40) : x+dw/2-40; box(hx, d/2+12, z+dh*(rows>1 ? 0.5 : 0.45), 22, 24, Math.min(160, dh*0.3), 0.35); } }
   else if (/BASKET|TRAY/.test(k)) { const t = 8; box(0, 0, 0, w, d, t); box(-w/2+t/2, 0, 0, t, d, h); box(w/2-t/2, 0, 0, t, d, h); box(0, -d/2+t/2, 0, w, t, h); box(0, d/2-t/2, 0, w, t, h); }
   else if (/TROLLEY|CART/.test(k)) { for (const z of [150, h*0.5, h-30]) box(0, 0, z, w, d, 30); legs(-w/2+20, -d/2+20, w/2-20, d/2-20, 30, h); }
   else box(0, 0, 0, w, d, h);
@@ -2053,7 +2061,7 @@ const locCentre = loc => { const pin = loc.m.find(m => m.t==="pin"); if (pin) re
   return isFinite(a) ? [(a+c)/2, (b+d)/2] : null; };
 const planName = id => { const p = MAPS && MAPS.plans.find(p => p.id===id); return p ? p.short : id; };
 // Marks of assets that were deleted after export stay here, so the next batch draws on top of them (kept in backups too)
-const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", make:r.make||"", model:r.model||"", name:r.name||"", ics:r.icsCode||"", drawnCode:r.drawnCode||"", icsName:r.icsName||"", dims:r.dims||"", col:r.col||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
+const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", make:r.make||"", model:r.model||"", name:r.name||"", ics:r.icsCode||"", drawnCode:r.drawnCode||"", icsName:r.icsName||"", dims:r.dims||"", col:r.col||"", colFrom:r.colFrom||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
 async function arcGet(){ if (!MV_ARC) MV_ARC = (await Store.getKV("marksArc")) || []; return MV_ARC; }
 // "gone" lists: when an asset was deleted from a device, or a spot was taken off the plan, and when. They travel in the
 // phone/computer file, so a deleted asset does not come back and a spot taken off the plan stays off on the other device.
@@ -2138,8 +2146,6 @@ function renderMap(form){
   mv.view = kvGet("planview", "icons")==="2d" ? "2d" : "icons";   // Icons: each item's drawing from its dRofus name. 2D: its AusHFG model seen from above, at its size. 3D: the room in 3D
   if (!SHAPES) loadShapes().then(j => { if (j && MV===mv) try { draw(); } catch(e) {} });
   for (const r of records) if ((r.colFrom==="photo" && !(r.photos||[]).some(q => !q.room && !q.src)) || r.colFrom==="seen") { delete r.col; delete r.colFrom; Store.put(r).catch(() => {}); }   // an earlier version took a whole-room photo's colour: dropped
-  (async () => { let n = 0; for (const r of records.slice()) { if (n>=60 || MV!==mv) break; if (r.col || !(r.photos||[]).length || !(r.loc && r.loc.p===mv.p)) continue;   // item colours read from their photos, in the background
-      const c = await colourFromPhoto(r); n++; if (c && !r.col) { r.col = c; r.colFrom = "photo"; await Store.put(r).catch(() => {}); } } if (n && MV===mv) try { draw(); } catch(e) {} })();
   if (keep && mv.lastPlan && mv.lastPlan!==mv.p) mv.k = 0;
 
   const plans = el("div",{class:"opts mapplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"optb"+(p.id===mv.p?" on":""),onclick:()=>{ mv.p = p.id; mv.k = 0; document.body.classList.add("mapfull"); renderForm(); }}, el("b",{text:p.short}), el("span",{class:"mpsub",text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")}))));
@@ -2398,7 +2404,6 @@ function renderMap(form){
     if (!window.THREE) { status.textContent = ""; return toast("The 3D view could not open. Try again when you have signal."); }
     status.textContent = "Loading the AusHFG models…"; await Promise.all([...new Set(roomEnts(rc).map(o => { const s = itemSize(o.e); return s.pr ? modelKey(o.e) : null; }).filter(Boolean))].map(loadModel)); status.textContent = ""; const T = THREE;
     // colours read from the item photos (once); items with no photo can have their colour picked
-    for (const o of roomEnts(rc)) { if (o.q.kind==="arc") continue; const r = entRec(o.q); if (r.col || !(r.photos||[]).length) continue; const c = await colourFromPhoto(r); if (c) { r.col = c; r.colFrom = "photo"; saveEnt(o.q); } }
     const title = el("b",{text:roomLabel(rc)+" in 3D"}), info = el("div",{class:"v3info",text:"Tap an item to select it. Drag it to move it; turn it with the buttons or two fingers. Drag anywhere else to look around; pinch or scroll to zoom."});
     const cvs = el("div",{class:"v3cv"}), bar = el("div",{class:"v3bar",hidden:true}), pal = el("div",{class:"v3pal",hidden:true});
     const ov = el("div",{class:"v3d"}, el("div",{class:"v3top"}, title, el("button",{type:"button",class:"btn",text:"Back to the plan",onclick:()=>close3()})), cvs, el("div",{class:"v3foot"}, pal, bar, info));
@@ -2413,9 +2418,12 @@ function renderMap(form){
       if (pr) { const kx = s.w/pr.w, ky = s.d/pr.d, kz = s.h/pr.h, p = new Float32Array(pr.v.length);
         for (let i=0; i<pr.v.length; i+=3) { p[i] = (pr.v[i]-pr.w/2)*kx/1000; p[i+1] = pr.v[i+2]*kz/1000; p[i+2] = -(pr.v[i+1]-pr.d/2)*ky/1000; }
         g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(p, 3)); g.setIndex(pr.f); g.computeVertexNormals(); }
-      else { const A = []; for (const [x, y, z, sx, sy, sz] of plainParts(o.e, s)) { const b = new T.BoxGeometry(sx/1000, sz/1000, sy/1000).toNonIndexed(); b.translate(x/1000, (z+sz/2)/1000, y/1000); A.push(b.getAttribute("position").array); }
-        const p = new Float32Array(A.reduce((n, a) => n+a.length, 0)); let i = 0; for (const a of A) { p.set(a, i); i += a.length; } g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(p, 3)); g.computeVertexNormals(); }
-      const m = new T.Mesh(g, new T.MeshLambertMaterial({color:col, side:T.DoubleSide, shadowSide:T.BackSide})); m.castShadow = m.receiveShadow = true; m.userData.o = o; m.userData.s = s;
+      let vc = false;
+      if (!pr) { const A = [], K = [], base = new T.Color(col); for (const [x, y, z, sx, sy, sz, tone] of plainParts(o.e, s)) { const b = new T.BoxGeometry(sx/1000, sz/1000, sy/1000).toNonIndexed(); b.translate(x/1000, (z+sz/2)/1000, y/1000); A.push(b.getAttribute("position").array); K.push([b.getAttribute("position").count, tone]); }
+        const p = new Float32Array(A.reduce((n, a) => n+a.length, 0)), cc = new Float32Array(p.length); let i = 0, j = 0; for (const a of A) { p.set(a, i); i += a.length; }
+        for (const [cnt, tone] of K) { const c2 = base.clone().multiplyScalar(tone); if (tone > 1) c2.lerp(new T.Color(0xffffff), Math.min(0.25, tone-1)); for (let q=0; q<cnt; q++) { cc[j++] = Math.min(1, c2.r); cc[j++] = Math.min(1, c2.g); cc[j++] = Math.min(1, c2.b); } }
+        g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(p, 3)); g.setAttribute("color", new T.BufferAttribute(cc, 3)); g.computeVertexNormals(); vc = true; }
+      const m = new T.Mesh(g, new T.MeshLambertMaterial(vc ? {vertexColors:true, side:T.DoubleSide, shadowSide:T.BackSide} : {color:col, side:T.DoubleSide, shadowSide:T.BackSide})); m.castShadow = m.receiveShadow = true; m.userData.o = o; m.userData.s = s;
       if (sel3 && sel3.q.key===o.q.key) m.material.emissive = new T.Color(0x3d2c00); return m; };
     const ORD = o => /BASKET|TRAY/i.test(o.e.icsName||o.e.name) ? 3 : KIND_TOP.test(o.e.icsName||o.e.name) || /PUMP/i.test(o.e.icsName||o.e.name) ? 2 : 1;
     function build(){ scene = new T.Scene(); scene.background = new T.Color(0xeef1ef); meshes = [];
@@ -2446,7 +2454,7 @@ function renderMap(form){
     const size3 = () => { const w = cvs.clientWidth, h = cvs.clientHeight; cam.aspect = w/Math.max(1, h); cam.updateProjectionMatrix(); ren.setSize(w, h); };
     const nameOf = o => String(o.e.icsName || o.e.name || "Item").split(",")[0];
     function showBar(){ if (!sel3) { bar.hidden = true; pal.hidden = true; return; } const r = sel3.q.kind==="arc" ? sel3.q.a : entRec(sel3.q), s = itemSize(sel3.e), sw = el("span",{class:"v3sw",style:"background:"+itemCol(sel3.e)});
-       const from = /^(photo|seen)$/.test(r.colFrom||"") ? "colour from its photo" : r.col ? "colour picked" : (r.photos||[]).length ? "colour for its kind" : "no photo: pick its colour";
+       const from = r.colFrom==="chosen-photo" ? "colour from its photo" : /^chosen/.test(r.colFrom||"") ? "colour picked" : (r.photos||[]).length ? "colour for its kind" : "no photo: pick its colour";
       bar.replaceChildren(el("div",{class:"grow"}, el("b",{text:nameOf(sel3)}), el("small",{text:"Turned "+Math.round(sel3.pin.r||0)+"°. "+Math.round(Math.max(s.w, s.d))+" × "+Math.round(Math.min(s.w, s.d))+" × "+Math.round(s.h)+" mm"+(s.pr ? " (AusHFG shape)" : "")+". "+from[0].toUpperCase()+from.slice(1)+"."})),
         el("button",{type:"button",class:"mtool",onclick:()=>turn3(-15)}, el("span",{text:"⟲"}), el("span",{text:"15°"})), el("button",{type:"button",class:"mtool",onclick:()=>turn3(15)}, el("span",{text:"⟳"}), el("span",{text:"15°"})),
         el("button",{type:"button",class:"mtool",onclick:()=>turn3(90)}, el("span",{text:"↻"}), el("span",{text:"90°"})),
@@ -2457,7 +2465,7 @@ function renderMap(form){
     function palette(){ const r = sel3.q.kind==="arc" ? sel3.q.a : entRec(sel3.q), C = ["#f4f4f2","#d7d9da","#9a9fa3","#4a4f53","#1f2224","#e3cfa6","#c49a63","#8a5a32","#2f5d8a","#2f7a55","#b5372f","#e0b021","#6b4f8a"];
       const inp = el("input",{type:"color",value:/^#[0-9a-f]{6}$/i.test(r.col||"") ? r.col : "#b7a98f","aria-label":"Pick any colour",onchange:e=>setCol(e.target.value, "chosen")});
       pal.replaceChildren(el("div",{class:"cap",text:"Colour of "+nameOf(sel3)}), el("div",{class:"v3sws"}, ...C.map(c => el("button",{type:"button",class:"v3sw big",style:"background:"+c,"aria-label":"Colour "+c,onclick:()=>setCol(c, "chosen")})), el("label",{class:"v3any"}, inp, el("span",{text:"Any colour"}))),
-        el("div",{style:"display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"}, (r.photos||[]).length ? el("button",{type:"button",class:"btn",text:"Use the colour in its photo",onclick:async()=>{ const c = await colourFromPhoto(r); if (c) setCol(c, "photo"); else toast("Could not read a colour from the photo."); }}) : "",
+        el("div",{style:"display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"}, (r.photos||[]).length ? el("button",{type:"button",class:"btn",text:"Use the colour in its photo",onclick:async()=>{ const c = await colourFromPhoto(r); if (c) setCol(c, "chosen-photo"); else toast("Could not read a colour from the photo."); }}) : "",
           el("button",{type:"button",class:"btn",text:"Plain colour for its kind",onclick:()=>setCol("", "")}))); }
     const meshOf = key => meshes.find(m => m.userData.o.q.key===key);
     const turn3 = da => { if (!sel3) return; const G = {hx0:sel3.pin.x, hy0:sel3.pin.y, kids:kidsFor(sel3.q)}; let r = (((sel3.pin.r||0) + da)%360+360)%360; for (const q of [0,90,180,270,360]) if (Math.abs(r-q) < 5) r = q%360;
@@ -2963,7 +2971,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1549";
+const PACK_VERSION = "2026-12-10-1554";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
