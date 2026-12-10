@@ -1347,16 +1347,18 @@ function itemOutline(e){ const s = itemSize(e); if (s.arm && !s.pr) { const {w, 
   if (!s.pr || !s.pr.fp || !s.pr.fp.length) return {s, polys:[[[-s.w/2,-s.d/2],[s.w/2,-s.d/2],[s.w/2,s.d/2],[-s.w/2,s.d/2]]]};
   const kx = s.w/s.pr.w, ky = s.d/s.pr.d; return {s, polys:s.pr.fp.map(P => P.map(([x,y]) => [x*kx, y*ky]))}; }
 // colour of the item: chosen, else read from its photo, else none (a plain colour for its kind)
-const KIND_COL = [[/^(COMPUTER|DISPLAY|MONITOR|TELEPHONE|PRINTER|KEYBOARD|SCANNER|PHOTOCOPIER|TELEVISION|SCREEN)/i,"#232527"],[/^(CHAIR|STOOL|LOUNGE)/i,"#2c2e30"],[/^(WORKSTATION|DESK|TABLE|BENCH|CREDENZA)/i,"#d99a55"],
-  [/^PEDESTAL/i,"#5a5e62"],[/^(CABINET|CUPBOARD|LOCKER|WARDROBE)/i,"#e9e9e4"],[/^(BOOKCASE|SHELV)/i,"#55595d"],[/^(BASKET|TRAY)/i,"#c7c9c6"],[/^(WHITEBOARD|NOTICEBOARD)/i,"#f4f4f0"],
-  [/^(TROLLEY|CART|IV STAND|IV POLE)/i,"#c8cac8"],[/^(BED|COUCH|STRETCHER)/i,"#6f8fb0"],[/^PUMP/i,"#378add"],[/^(FRIDGE|FREEZER|REFRIGERATOR)/i,"#e9e9e4"]];
+const KIND_COL = [[/^(COMPUTER|DISPLAY|MONITOR|TELEPHONE|PRINTER|KEYBOARD|SCANNER|PHOTOCOPIER|TELEVISION|SCREEN)/i,"#232527"],[/^CHAIR: (visitor|dining|client|meeting)/i,"#9bbfae"],[/^(CHAIR|STOOL|LOUNGE)/i,"#26282a"],
+  [/^(WORKSTATION|DESK|TABLE|BENCH|CREDENZA)/i,"#c8843f"],[/^PEDESTAL/i,"#3a3d40"],[/FILING/i,"#f0f0ec"],[/^(CABINET|CUPBOARD|WARDROBE)/i,"#55595d"],[/^LOCKER/i,"#8a9095"],[/^(BOOKCASE|SHELV)/i,"#4a4d50"],[/^(BASKET|TRAY)/i,"#c7c9c6"],
+  [/^(WHITEBOARD|NOTICEBOARD)/i,"#fafaf7"],[/^BIN/i,"#3a3d40"],[/^(IV STAND|IV POLE)/i,"#b4b2a9"],[/^(TROLLEY|CART)/i,"#c8cac8"],[/^(BED|COUCH|STRETCHER)/i,"#6f8fb0"],[/^PUMP/i,"#378add"],[/^(FRIDGE|FREEZER|REFRIGERATOR)/i,"#e9e9e4"]];
 const itemCol = e => e.col || ((KIND_COL.find(([re]) => re.test(String(e.icsName || e.name || "").trim())))||[0,"#9bbfae"])[1];
 // the main colour in the middle of a photo (most common shade, ignoring the edges where the room shows)
 async function photoColour(blob, box){ try { const im = await createImageBitmap(blob), S = 64, c = document.createElement("canvas"); c.width = c.height = S;
     const [bx, by, bw, bh] = box || [0, 0, im.width, im.height], x = c.getContext("2d", {willReadFrequently:true}); x.drawImage(im, bx+bw*0.25, by+bh*0.25, bw*0.5, bh*0.5, 0, 0, S, S);
     const d = x.getImageData(0, 0, S, S).data, B = new Map();
     for (let i=0; i<d.length; i+=4) { const r = d[i], g = d[i+1], b = d[i+2], k = (r>>5)<<6 | (g>>5)<<3 | (b>>5), o = B.get(k) || B.set(k, [0,0,0,0]).get(k); o[0]++; o[1]+=r; o[2]+=g; o[3]+=b; }
-    const [n, r, g, b] = [...B.values()].sort((p, q) => q[0]-p[0])[0], h = v => Math.round(v/n).toString(16).padStart(2, "0"); return "#"+h(r)+h(g)+h(b); } catch(e) { return ""; } }
+    const W = document.createElement("canvas"); W.width = W.height = 32; const wx = W.getContext("2d", {willReadFrequently:true}); wx.drawImage(im, 0, 0, 32, 32); const wd = wx.getImageData(0, 0, 32, 32).data, av = [0,0,0];
+    for (let i=0; i<wd.length; i+=4) { av[0]+=wd[i]; av[1]+=wd[i+1]; av[2]+=wd[i+2]; } const m = (av[0]+av[1]+av[2])/3, k = av.map(v => m/Math.max(1, v));
+    const [n, r, g, b] = [...B.values()].sort((p, q) => q[0]-p[0])[0], h = (v, i) => Math.round(Math.min(255, v/n*k[i])).toString(16).padStart(2, "0"); return "#"+h(r,0)+h(g,1)+h(b,2); } catch(e) { return ""; } }
 async function colourFromPhoto(r){ const p = (r.photos||[]).find(q => !q.room && !q.src); if (!p) return ""; const b = await Store.photoBlob(p).catch(() => null); return b ? photoColour(b) : ""; }
 // things that sit on, in or at another item move and turn with it: what is on a desk or table, its chairs and pedestals; baskets in shelves; pumps on an IV stand
 const HOST_RE = /WORKSTATION|DESK|TABLE|TROLLEY|CART|BENCH|SHELV|BOOKCASE|IV STAND|IV POLE/i, SEAT_PED = /CHAIR|STOOL|PEDESTAL/i;
@@ -1816,7 +1818,6 @@ async function attachEvidence(keys, files, seenAt){
   for (const k of keys) { const r = records.find(x => x.key===k); if (!r) continue; const code = r.icsCode || r.drawnCode, L = (seenAt && seenAt.get(code)) || [];
     if (!L.length) continue; const i = used.get(code)||0; used.set(code, i+1); const s = L.slice().sort((a,b) => b.p-a.p)[i % L.length];
     if (s.tag) { if (!r.id) r.id = s.tag.b; if (!r.make && s.tag.mk) r.make = s.tag.mk; if (!r.model && s.tag.md) r.model = s.tag.md; }
-    if (!r.col && files[s.f] && s.box) { const c = await photoColour(files[s.f], s.box); if (c) { r.col = c; r.colFrom = "seen"; } }   // its colour, from where it was seen in the room photo
     r.updatedAt = new Date().toISOString(); await Store.put(r).catch(()=>{}); } }   // no photo is put on the item: room photos stay with the room
 // yellow asset tags (PM…, PMBH…, HMN… on biomedical equipment): find yellow patches the size of a label, so each can be read close up
 function yellowTags(img, W, H){ const k = Math.min(1, 480/Math.max(W,H)), w = Math.round(W*k), h = Math.round(H*k), c = document.createElement("canvas"); c.width = w; c.height = h;
@@ -2136,7 +2137,7 @@ function renderMap(form){
   if (!keep || !mv.p) mv.p = planId;
   mv.view = kvGet("planview", "icons")==="2d" ? "2d" : "icons";   // Icons: each item's drawing from its dRofus name. 2D: its AusHFG model seen from above, at its size. 3D: the room in 3D
   if (!SHAPES) loadShapes().then(j => { if (j && MV===mv) try { draw(); } catch(e) {} });
-  for (const r of records) if (r.colFrom==="photo" && !(r.photos||[]).some(q => !q.room && !q.src)) { delete r.col; delete r.colFrom; Store.put(r).catch(() => {}); }   // an earlier version took a whole-room photo's colour: dropped
+  for (const r of records) if ((r.colFrom==="photo" && !(r.photos||[]).some(q => !q.room && !q.src)) || r.colFrom==="seen") { delete r.col; delete r.colFrom; Store.put(r).catch(() => {}); }   // an earlier version took a whole-room photo's colour: dropped
   (async () => { let n = 0; for (const r of records.slice()) { if (n>=60 || MV!==mv) break; if (r.col || !(r.photos||[]).length || !(r.loc && r.loc.p===mv.p)) continue;   // item colours read from their photos, in the background
       const c = await colourFromPhoto(r); n++; if (c && !r.col) { r.col = c; r.colFrom = "photo"; await Store.put(r).catch(() => {}); } } if (n && MV===mv) try { draw(); } catch(e) {} })();
   if (keep && mv.lastPlan && mv.lastPlan!==mv.p) mv.k = 0;
@@ -2418,10 +2419,10 @@ function renderMap(form){
       if (sel3 && sel3.q.key===o.q.key) m.material.emissive = new T.Color(0x3d2c00); return m; };
     const ORD = o => /BASKET|TRAY/i.test(o.e.icsName||o.e.name) ? 3 : KIND_TOP.test(o.e.icsName||o.e.name) || /PUMP/i.test(o.e.icsName||o.e.name) ? 2 : 1;
     function build(){ scene = new T.Scene(); scene.background = new T.Color(0xeef1ef); meshes = [];
-      scene.add(new T.HemisphereLight(0xffffff, 0xa0a8a4, 0.85)); const sun = new T.DirectionalLight(0xffffff, 0.7); sun.position.set(cx-5, 9, cz+3); sun.target.position.set(cx, 0, cz); scene.add(sun.target);
+      scene.add(new T.HemisphereLight(0xffffff, 0xa0a8a4, 1.0)); const sun = new T.DirectionalLight(0xffffff, 0.75); sun.position.set(cx-5, 9, cz+3); sun.target.position.set(cx, 0, cz); scene.add(sun.target);
       sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03; ren.shadowMap.type = T.PCFSoftShadowMap;   // no stripes from items shading themselves Object.assign(sun.shadow.camera, {left:-span, right:span, top:span, bottom:-span}); scene.add(sun);
-      const sh = new T.Shape(); poly.forEach((p, i) => i ? sh.lineTo(p[0], -p[1]) : sh.moveTo(p[0], -p[1])); const fl = new T.Mesh(new T.ShapeGeometry(sh), new T.MeshLambertMaterial({color:0xcfd6d2})); fl.rotation.x = -Math.PI/2; fl.receiveShadow = true; scene.add(fl);
-      for (let i=0; i<poly.length; i++) { const a = poly[i], c = poly[(i+1)%poly.length], l = Math.hypot(c[0]-a[0], c[1]-a[1]), w = new T.Mesh(new T.BoxGeometry(l, 0.2, 0.08), new T.MeshLambertMaterial({color:0x7d8783}));   // walls only 0.2 m high: just to see where the room ends
+      const sh = new T.Shape(); poly.forEach((p, i) => i ? sh.lineTo(p[0], -p[1]) : sh.moveTo(p[0], -p[1])); const fl = new T.Mesh(new T.ShapeGeometry(sh), new T.MeshLambertMaterial({color:0x4f6b66})); fl.rotation.x = -Math.PI/2; fl.receiveShadow = true; scene.add(fl);
+      for (let i=0; i<poly.length; i++) { const a = poly[i], c = poly[(i+1)%poly.length], l = Math.hypot(c[0]-a[0], c[1]-a[1]), w = new T.Mesh(new T.BoxGeometry(l, 0.2, 0.08), new T.MeshLambertMaterial({color:0xc9cfcc}));   // walls only 0.2 m high: just to see where the room ends
         w.position.set((a[0]+c[0])/2, 0.1, (a[1]+c[1])/2); w.rotation.y = -Math.atan2(c[1]-a[1], c[0]-a[0]); scene.add(w); }
       const items = roomEnts(rc), hostOf = new Map(), slot = new Map();
       for (const h of items) for (const k of kidsOf(h, items, mmOf)) if (!hostOf.has(k.q.key)) hostOf.set(k.q.key, h);
@@ -2432,7 +2433,13 @@ function renderMap(form){
           for (const x of down.intersectObject(hm)) if (x.face && x.face.normal.y > 0.9 && x.point.y > 0.05 && x.point.y < hs.h/1000-0.05 && !lv.some(q => Math.abs(q-x.point.y) < 0.08)) lv.push(x.point.y);
           lv.sort((a, c) => a-c); const i = slot.get(h) || 0; slot.set(h, i+1); m.position.set(hx, (lv.length ? lv[Math.min(i, lv.length-1)] : 0.4)+0.005, hz); m.rotation.y = -(h.pin.r||0)*Math.PI/180; }
         else if (hm && /PUMP/i.test(n) && /IV STAND|IV POLE/i.test(kindOf(h.e))) { const [hx, hz] = M(h.pin); m.position.set(hx+0.06, 1.05, hz); }
-        else if (hm) { down.set(new T.Vector3(X, 3, Z), new T.Vector3(0, -1, 0)); const hit = down.intersectObject(hm)[0]; if (hit && !SEAT_PED.test(n)) m.position.y = hit.point.y; }
+        else if (hm) { down.set(new T.Vector3(X, 3, Z), new T.Vector3(0, -1, 0)); const hit = down.intersectObject(hm)[0]; if (hit && !SEAT_PED.test(n)) m.position.y = hit.point.y; else if (KIND_TOP.test(n)) m.position.y = hm.userData.s.h/1000; }
+        else if (KIND_TOP.test(n)) { const desks = meshes.filter(q => /^(WORKSTATION|DESK|TABLE|BENCH|TROLLEY|CART|CREDENZA)/i.test(kindOf(q.userData.o.e)));
+          let top = 0; down.set(new T.Vector3(X, 3, Z), new T.Vector3(0, -1, 0)); const hit = down.intersectObjects(desks)[0];
+          if (hit) top = hit.point.y; else if (desks.length) { const nd = desks.reduce((a, q) => Math.hypot(q.position.x-X, q.position.z-Z) < Math.hypot(a.position.x-X, a.position.z-Z) ? q : a), bb = new T.Box3().setFromObject(nd);
+            const cx2 = Math.min(bb.max.x-0.2, Math.max(bb.min.x+0.2, X)), cz2 = Math.min(bb.max.z-0.2, Math.max(bb.min.z+0.2, Z)); down.set(new T.Vector3(cx2, 3, cz2), new T.Vector3(0, -1, 0)); const h2 = down.intersectObject(nd)[0];
+            if (h2) { m.position.x = cx2; m.position.z = cz2; top = h2.point.y; } }
+          if (top) m.position.y = top; }
         else if (/WHITEBOARD(?!: mobile)|NOTICEBOARD|CLOCK|DISPENSER|HOLDER|MIRROR|BRACKET|HOOK/i.test(n)) m.position.y = 0.9;
         meshes.push(m); scene.updateMatrixWorld(true); }
       size3(); }
@@ -2956,7 +2963,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1527";
+const PACK_VERSION = "2026-12-10-1549";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
