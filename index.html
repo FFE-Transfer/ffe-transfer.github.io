@@ -206,6 +206,15 @@ html{scroll-behavior:smooth}
 .mapmsg{margin:4px 0 8px;min-height:1.3em}
 .mapwrap{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#dfe5e9}
 .mapcv{display:block;width:100%;height:max(300px,min(64vh,calc(100dvh - 300px)));touch-action:none;cursor:grab}
+.v3d{position:fixed;inset:0;z-index:9000;background:#eef1ef;display:flex;flex-direction:column}
+.v3top{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#173d33;color:#fff} .v3top b{flex:1;font-size:18px} .v3top .btn{background:#fff;color:#173d33;border:0;min-height:44px;padding:0 16px;font-weight:700}
+.v3cv{flex:1;min-height:0;position:relative;overflow:hidden} .v3foot{position:absolute;left:0;right:0;bottom:0;box-shadow:0 -2px 10px rgba(0,0,0,.12)} .v3cv canvas{display:block;position:absolute;left:0;top:0}
+.v3bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px;background:var(--surface);border-top:1px solid var(--line)} .v3bar .grow{flex:1 1 200px} .v3bar small{display:block;opacity:.75}
+.v3bar .mtool{min-height:48px;min-width:56px}
+.v3info{padding:8px 12px;font-size:14px;background:var(--surface);border-top:1px solid var(--line)}
+.v3sw{display:inline-block;width:20px;height:20px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #8a8f8c} .v3sw.big{width:44px;height:44px;cursor:pointer}
+.v3pal{padding:10px 12px;background:var(--surface);border-top:1px solid var(--line)} .v3sws{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.v3any{display:flex;align-items:center;gap:6px;font-size:14px} .v3any input{width:48px;height:44px;border:0;padding:0;background:none}
 .mtools{display:flex;gap:4px;padding:5px;background:var(--surface);border-bottom:1px solid var(--line)}
 .mtool{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;min-height:48px;padding:4px 6px;border:1.5px solid transparent;border-radius:10px;background:var(--sunk);color:var(--ink);font:600 11px/1.1 inherit}
 .mtool.on{background:var(--accent);color:var(--accent-ink)}
@@ -1298,6 +1307,52 @@ function footprint(e){   // width and depth in mm: the item's own sizes if typed
   const nw = n.match(/(\d{3,4})W\b/), nd = n.match(/(\d{3,4})D\b/); if (nw && nd) return [+nw[1], +nd[1]];
   for (const [re,a,b] of FOOT) if (re.test(n)) return [a,b];
   return [500,500]; }
+// ---- item shapes (AusHFG Standard Components model), real sizes and colours, for the plan outlines and the 3D room view ----
+let SHAPES = null, SHAPES_P = null;
+function loadShapes(){ if (SHAPES) return Promise.resolve(SHAPES); if (!SHAPES_P) SHAPES_P = fetch("lib/shapes-v1.json").then(r => r.ok ? r.json() : null).then(j => (SHAPES = j)).catch(() => { SHAPES_P = null; return null; }); return SHAPES_P; }
+const codeOf = e => String(e.ics || e.icsCode || e.drawnCode || "");
+const protoOf = e => { const k = SHAPES && SHAPES.map[codeOf(e)]; return k ? SHAPES.protos[k] : null; };
+function ownDims(e){ const s = String(e.dims||""), p = s.match(/^\s*(\d{2,4})\s*[x×*]\s*(\d{2,4})(?:\s*[x×*]\s*(\d{2,4}))?/), g = re => { const m = s.match(re); return m ? +m[1] : 0; };
+  return p ? [+p[1], +p[2], +(p[3]||0)] : [g(/(\d{2,4})\s*W\b/i), g(/(\d{2,4})\s*D\b/i), g(/(\d{2,4})\s*H\b/i)]; }
+function nameDims(n){ n = String(n||""); if (/\d\/\d/.test(n)) return [0,0,0]; const g = re => { const m = n.match(re); return m ? +m[1] : 0; }; return [g(/(\d{3,4})\s*W\b/i), g(/(\d{3,4})\s*D\b/i), g(/(\d{3,4})\s*H\b/i)]; }
+// the item's standard size: from its ICS 1.11 name, else the AusHFG model
+function stdDims(e){ const n = nameDims(e.icsName || (icsByCode(codeOf(e))||{}).n), pr = protoOf(e);
+  return [n[0] || (pr ? pr.w : 0), n[1] || (pr ? pr.d : 0), n[2] || (pr ? pr.h : 0)]; }
+// a small difference from the standard size (each side within 10%, or 60 mm): the standard size is kept and the item stays as it is
+function dimsClose(a, b){ const ok = (x, y) => !x || !y || Math.abs(x-y) <= Math.max(60, 0.1*y);
+  const n = [0,1,2].filter(i => a[i] && b[i]).length; if (!n) return false;
+  return (ok(a[0],b[0]) && ok(a[1],b[1]) && ok(a[2],b[2])) || (ok(a[0],b[1]) && ok(a[1],b[0]) && ok(a[2],b[2])); }
+const KIND_H = [[/WORKSTATION|DESK|TABLE(?!: coffee)|BENCH/i,720],[/CHAIR|STOOL/i,900],[/PEDESTAL/i,700],[/FILING/i,1320],[/BOOKCASE|SHELV|CUPBOARD|WARDROBE|LOCKER(?!: bedside)/i,1800],
+  [/TROLLEY|CART/i,950],[/\bBED\b|STRETCHER|COUCH/i,650],[/IV STAND|IV POLE/i,1900],[/FRIDGE|REFRIG/i,1700],[/COMPUTER|DISPLAY SCREEN|MONITOR/i,450],[/TELEPHONE/i,100],[/PRINTER/i,350],[/PUMP/i,300],[/BASKET|TRAY/i,150],[/WHITEBOARD|NOTICEBOARD/i,900],[/BIN/i,600]];
+// width, depth, height in mm and the model shape: your sizes (unless only a little off the standard one), else the standard one, else typical for the kind
+function itemSize(e){ const pr = protoOf(e), own = ownDims(e), std = stdDims(e), nm = String(e.icsName || e.name || "");
+  const useStd = !(own[0] || own[1] || own[2]) || dimsClose(own, std), fp = footprint(e);
+  let w = (useStd ? std[0] : own[0]) || std[0] || fp[0], d = (useStd ? std[1] : own[1]) || std[1] || fp[1], h = (useStd ? std[2] : own[2]) || std[2] || ((KIND_H.find(([re]) => re.test(nm))||[0,800])[1]);
+  if (pr && (w > d) !== (pr.w > pr.d) && Math.abs(w-d) > 30) [w, d] = [d, w];   // the long side goes along the model's long side
+  return {w, d, h, pr, std:useStd}; }
+// outline seen from above, in mm around the item's middle, before turning (front at the bottom)
+function itemOutline(e){ const s = itemSize(e); if (!s.pr || !s.pr.fp || !s.pr.fp.length) return {s, polys:[[[-s.w/2,-s.d/2],[s.w/2,-s.d/2],[s.w/2,s.d/2],[-s.w/2,s.d/2]]]};
+  const kx = s.w/s.pr.w, ky = s.d/s.pr.d; return {s, polys:s.pr.fp.map(P => P.map(([x,y]) => [x*kx, y*ky]))}; }
+// colour of the item: chosen, else read from its photo, else none (a plain colour for its kind)
+const KIND_COL = [[/CHAIR|STOOL/i,"#2f3437"],[/WORKSTATION|DESK|TABLE|BENCH/i,"#d9c39a"],[/PEDESTAL|FILING|CUPBOARD|CABINET|LOCKER/i,"#c9ccce"],[/BOOKCASE|SHELV/i,"#8d9296"],[/BASKET|TRAY/i,"#b9bec2"],
+  [/COMPUTER|DISPLAY|MONITOR|TELEPHONE|PRINTER/i,"#2b2b2b"],[/WHITEBOARD|NOTICEBOARD/i,"#f4f4f2"],[/TROLLEY|CART|IV STAND|IV POLE/i,"#a8b0b5"],[/\bBED\b|COUCH|STRETCHER/i,"#6f8fb0"],[/PUMP/i,"#e6e2d6"]];
+const itemCol = e => e.col || ((KIND_COL.find(([re]) => re.test(String(e.icsName || e.name || "")))||[0,"#b7a98f"])[1]);
+// the main colour in the middle of a photo (most common shade, ignoring the edges where the room shows)
+async function photoColour(blob){ try { const im = await createImageBitmap(blob), S = 64, c = document.createElement("canvas"); c.width = c.height = S;
+    const x = c.getContext("2d", {willReadFrequently:true}), cw = im.width*0.5, ch = im.height*0.5; x.drawImage(im, im.width*0.25, im.height*0.25, cw, ch, 0, 0, S, S);
+    const d = x.getImageData(0, 0, S, S).data, B = new Map();
+    for (let i=0; i<d.length; i+=4) { const r = d[i], g = d[i+1], b = d[i+2], k = (r>>5)<<6 | (g>>5)<<3 | (b>>5), o = B.get(k) || B.set(k, [0,0,0,0]).get(k); o[0]++; o[1]+=r; o[2]+=g; o[3]+=b; }
+    const [n, r, g, b] = [...B.values()].sort((p, q) => q[0]-p[0])[0], h = v => Math.round(v/n).toString(16).padStart(2, "0"); return "#"+h(r)+h(g)+h(b); } catch(e) { return ""; } }
+async function colourFromPhoto(r){ const p = (r.photos||[]).find(q => !q.room) || (r.photos||[])[0]; if (!p) return ""; const b = await Store.photoBlob(p).catch(() => null); return b ? photoColour(b) : ""; }
+// things that sit on, in or at another item move and turn with it: what is on a desk or table, its chairs and pedestals; baskets in shelves; pumps on an IV stand
+const HOST_RE = /WORKSTATION|DESK|TABLE|TROLLEY|CART|BENCH|SHELV|BOOKCASE|IV STAND|IV POLE/i, SEAT_PED = /CHAIR|STOOL|PEDESTAL/i;
+const kindOf = e => String(e.icsName || e.name || "").split(":")[0];   // the kind of item: the part of its name before the colon (so "COMPUTER: desktop" is not a desk)
+function kidsOf(host, all, toMm){ const n = kindOf(host.e); if (!HOST_RE.test(n)) return [];
+  const s = itemSize(host.e), [hx, hy] = toMm(host.pin), a = -(host.pin.r||0)*Math.PI/180, desk = /WORKSTATION|DESK|TABLE|BENCH/i.test(n), iv = /IV STAND|IV POLE/i.test(n), A = s.w*s.d;
+  return all.filter(o => { if (o===host || !o.pin) return false; const m = kindOf(o.e), so = itemSize(o.e); if (so.w*so.d >= A*0.9 && !(desk && SEAT_PED.test(m))) return false;
+    if (HOST_RE.test(m) && !/BASKET/i.test(m)) return false;
+    const [x, y] = toMm(o.pin), lx = (x-hx)*Math.cos(a) - (y-hy)*Math.sin(a), ly = (x-hx)*Math.sin(a) + (y-hy)*Math.cos(a);
+    const pad = iv ? 400 : desk && SEAT_PED.test(m) ? 700 : 100; return Math.abs(lx) <= s.w/2+pad && Math.abs(ly) <= s.d/2+pad; }); }
 const entRec = t => (cur && cur.key===t.key) ? cur : records.find(r => r.key===t.key) || (MV_ARC||[]).find(a => a.key===t.key) || {};
 // lay new items out inside the room without overlapping each other or what is already there (largest first).
 // Desks, cabinets, shelving and beds go against a wall with their back to it; chairs go at a desk (or the bed);
@@ -1966,7 +2021,7 @@ const locCentre = loc => { const pin = loc.m.find(m => m.t==="pin"); if (pin) re
   return isFinite(a) ? [(a+c)/2, (b+d)/2] : null; };
 const planName = id => { const p = MAPS && MAPS.plans.find(p => p.id===id); return p ? p.short : id; };
 // Marks of assets that were deleted after export stay here, so the next batch draws on top of them (kept in backups too)
-const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", make:r.make||"", model:r.model||"", name:r.name||"", ics:r.icsCode||"", icsName:r.icsName||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
+const arcEntry = r => ({key:r.key, id:r.id||"", serial:r.serial||"", make:r.make||"", model:r.model||"", name:r.name||"", ics:r.icsCode||"", drawnCode:r.drawnCode||"", icsName:r.icsName||"", dims:r.dims||"", col:r.col||"", tpl:r.tpl||"", room:r.roomNo||"", loc:r.loc, at:r.updatedAt||r.createdAt||""});
 async function arcGet(){ if (!MV_ARC) MV_ARC = (await Store.getKV("marksArc")) || []; return MV_ARC; }
 // "gone" lists: when an asset was deleted from a device, or a spot was taken off the plan, and when. They travel in the
 // phone/computer file, so a deleted asset does not come back and a spot taken off the plan stays off on the other device.
@@ -2048,6 +2103,9 @@ function renderMap(form){
   const keep = MV && MV.key===cur.key;
   const mv = MV = keep ? MV : {key:cur.key, tool:"move", others:true, k:0};
   if (!keep || !mv.p) mv.p = planId;
+  if (!SHAPES) loadShapes().then(j => { if (j && MV===mv) try { draw(); } catch(e) {} });
+  (async () => { let n = 0; for (const r of records.slice()) { if (n>=60 || MV!==mv) break; if (r.col || !(r.photos||[]).length || !(r.loc && r.loc.p===mv.p)) continue;   // item colours read from their photos, in the background
+      const c = await colourFromPhoto(r); n++; if (c && !r.col) { r.col = c; r.colFrom = "photo"; await Store.put(r).catch(() => {}); } } if (n && MV===mv) try { draw(); } catch(e) {} })();
   if (keep && mv.lastPlan && mv.lastPlan!==mv.p) mv.k = 0;
 
   const plans = el("div",{class:"opts mapplans"}, ...MAPS.plans.map(p => el("button",{type:"button",class:"optb"+(p.id===mv.p?" on":""),onclick:()=>{ mv.p = p.id; mv.k = 0; document.body.classList.add("mapfull"); renderForm(); }}, el("b",{text:p.short}), el("span",{class:"mpsub",text:p.t.replace(/^Building [AC], Level \d \(|\)$/g,"")}))));
@@ -2073,6 +2131,7 @@ function renderMap(form){
     el("button",{type:"button",class:"mtool mtadd",onclick:()=>addItemSheet()}, ico('<path d="M12 5v14M5 12h14"/>'), el("span",{text:"Add item"})),
     mv.roomOnly ? el("button",{type:"button",class:"mtool",title:"Send your plan updates, or get everyone's",onclick:openSharedPlan}, ico('<path d="M7 7h10l-3-3M17 17H7l3 3"/>'), el("span",{text:"Shared"})) : "",
     el("button",{type:"button",class:"mtool mtrot",title:"Turn the plan a quarter turn",onclick:()=>{ const [x, y] = cw ? toWorld(cw/2, ch/2) : [0.5, 0.5]; mv.rot = ((mv.rot||0)+1)%4; kvSet("planrot:"+mv.p, mv.rot); size(); if (mv.k) focusOn(x, y, mv.k); draw(); }}, ico('<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>'), el("span",{text:"Rotate"})),
+    el("button",{type:"button",class:"mtool",title:"See the room you are working in, in 3D",onclick:()=>room3d()}, ico('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'), el("span",{text:"3D"})),
     el("button",{type:"button",class:"mtool mtphoto",onclick:()=>photosSheet()}, ico('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'), el("span",{text:"Photos"})),
     full);
   if (mv.roomOnly) for (const b of tools.querySelectorAll(".mtool")) if (/^(Pin|Draw|Undo)$/.test(b.textContent.trim()) || (mv.whole && /^Clear/.test(b.textContent.trim()))) b.hidden = true;   // these are for one asset
@@ -2203,7 +2262,7 @@ function renderMap(form){
   let hits = [];
   function symbol(e, col, alpha, x, y, R, label){
     const pin = e.loc.m.find(m => m.t==="pin"), ang = ((pin && pin.r) || 0)*Math.PI/180, sel = mv.sel===e.key || !!(mv.multi && mv.multi.has(e.key));
-    const [fw, fd] = footprint(e), sc = (pin && pin.s) || 1, pw = fw*sc*ppm(mv.p)*mv.k, pd = fd*sc*ppm(mv.p)*mv.k, real = false, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
+    const ol = itemOutline(e), fw = ol.s.w, fd = ol.s.d, sc = (pin && pin.s) || 1, pk = ppm(mv.p)*mv.k*sc, pw = fw*pk, pd = fd*pk, real = Math.min(pw, pd) >= 20, Re = real ? Math.max(R, Math.hypot(pw,pd)/2) : R;
     ctx.save(); ctx.globalAlpha = alpha;
     let hx = 0, hy = 0;
     if (sel) { hx = x + Math.sin(ang)*(Re+24); hy = y - Math.cos(ang)*(Re+24);
@@ -2211,20 +2270,25 @@ function renderMap(form){
     }
     ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = 2.2;
     if (e.loc.m.some(m => m.auto)) ctx.setLineDash([4,3]);
-    if (real) {   // zoomed in far enough: the item is drawn at its real size, turned with it
-      ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.beginPath(); ctx.rect(-pw/2, -pd/2, pw, pd); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
-      ctx.globalAlpha = alpha*0.18; ctx.fillStyle = col; ctx.fillRect(-pw/2, -pd/2, pw, pd*0.12); ctx.globalAlpha = alpha;   // a band marks the back / head end
-      const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = Math.min(pw, pd)*0.8; ctx.drawImage(im, -z/2, -z/2, z, z); } ctx.restore(); }
+    if (real) {   // zoomed in far enough: the item's outline at its real size (AusHFG model shape), turned with it, in its colour
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath(); for (const P of ol.polys) P.forEach(([px,py],i) => i ? ctx.lineTo(px*pk, py*pk) : ctx.moveTo(px*pk, py*pk)); ctx.closePath();
+      ctx.fillStyle = "#fff"; ctx.fill("evenodd"); ctx.globalAlpha = alpha*0.55; ctx.fillStyle = itemCol(e); ctx.fill("evenodd"); ctx.globalAlpha = alpha; ctx.stroke(); ctx.setLineDash([]);
+      const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = Math.min(26, Math.min(pw, pd)*0.6); ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.beginPath(); ctx.arc(0, 0, z*0.62, 0, 7); ctx.fill(); ctx.drawImage(im, -z/2, -z/2, z, z); } ctx.restore(); }
     else { ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
       const im = iconImg(e.icsName || e.name, col, draw); if (im) { const z = R*1.45; ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.drawImage(im, -z/2, -z/2, z, z); ctx.restore(); } }
     if (label) { const t = String(String(e.name || e.icsName || "").split(",")[0]).slice(0,22);   /* the item, never its asset ID (that shows when you point at it) */ if (t) { ctx.font = "600 11px 'Public Sans',system-ui,sans-serif"; const w = ctx.measureText(t).width;
       ctx.globalAlpha = Math.min(1, alpha+0.15); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillRect(x-w/2-4, y+R+2, w+8, 15); ctx.fillStyle = col; ctx.fillText(t, x-w/2, y+R+13); } }
     ctx.restore(); hits.push({x, y, r:real ? Math.max(R, Math.min(pw,pd)/2) : R, e});
+    if (sel && !(mv.multi && mv.multi.size>1)) { ctx.save(); ctx.strokeStyle = "#173d33"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + Math.sin(ang)*Re, y - Math.cos(ang)*Re); ctx.lineTo(hx, hy); ctx.stroke();
+      ctx.fillStyle = "#f5b400"; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, 7); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.strokeStyle = "#173d33"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(hx, hy, 6, -2.6, 1.4); ctx.stroke(); ctx.restore(); hits.push({x:hx, y:hy, r:18, rot:{key:e.key}}); }
   }
   function drawGroups(list){
     hits = []; const R = 15, groups = [];
     for (const o of list) { const c = locCentre(o.e.loc); if (!c) continue; const x = mv.tx+c[0]*W()*mv.k, y = mv.ty+c[1]*H()*mv.k;
-      const g = groups.find(g => Math.hypot(g.x-x, g.y-y) < R*1.8);
+      const sz = itemSize(o.e), real = Math.min(sz.w, sz.d)*ppm(mv.p)*mv.k >= 20;   // drawn at its real size: never stacked with others
+      if (real) { const gr = groups.find(g => g.real && Math.hypot(g.x-x, g.y-y) < 6); if (gr) gr.items.push({o,x,y}); else groups.push({x, y, items:[{o,x,y}], real:true}); continue; }   // only ones on the very same spot (copies) stack
+      const g = groups.find(g => !g.real && Math.hypot(g.x-x, g.y-y) < R*1.8);
       if (g) { g.items.push({o,x,y}); const n = g.items.length; g.x += (x-g.x)/n; g.y += (y-g.y)/n; } else groups.push({x, y, items:[{o,x,y}]}); }
     const showLabel = mv.k > fitK()*2.5;
     for (const g of groups) {
@@ -2278,6 +2342,113 @@ function renderMap(form){
          : el("button",{type:"button",class:"btn primary block",text:"✓ All items in this room are in",onclick:()=>{ setRoomDone(rc, true); close(); draw(); toast(roomLabel(rc)+" marked: all items in."+(todo ? " Details can still be finished later." : "")); }}),
       el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"📷 Photos in this room ("+roomPhotoCount(rc)+")",onclick:()=>{ close(); roomPhotosSheet(rc); }}),
       mv.whole ? el("button",{type:"button",class:"btn block",style:"margin-top:8px",text:"Work in this room",onclick:()=>{ mv.picked = rc; trackWhere(); close(); draw(); }}) : ""); }); }
+  const mmOf = p => [p.x*W()/ppm(mv.p), p.y*H()/ppm(mv.p)];
+  const kidsFor = t => { const all = others2().map(o => entOf(o.e.key)).filter(q => q && q.pin && (q.kind!=="cur" || hasMarks(cur)) && (q.kind==="cur" ? cur.loc.p : (q.r || q.a).loc.p)===mv.p).map(q => ({q, e:q.kind==='arc' ? q.a : arcEntry(entRec(q)), pin:q.pin}));
+    if (cur && hasMarks(cur) && cur.loc.p===mv.p && !all.some(o => o.q.kind==="cur")) { const q = entOf(cur.key); if (q && q.pin) all.push({q, e:arcEntry(cur), pin:q.pin}); }
+    const host = all.find(o => o.q.key===t.key); if (!host) return []; return kidsOf(host, all, mmOf).map(o => ({t:o.q, x0:o.pin.x, y0:o.pin.y, r0:o.pin.r||0})); };
+  const turnKids = (G, host, da) => { if (!G.kids || !G.kids.length) return; const [hx, hy] = mmOf({x:G.hx0, y:G.hy0}), [nx, ny] = mmOf(host), a = da*Math.PI/180, c = Math.cos(a), sn = Math.sin(a);
+    for (const k of G.kids) { const [kx, ky] = mmOf({x:k.x0, y:k.y0}), dx = kx-hx, dy = ky-hy, X = nx + dx*c - dy*sn, Y = ny + dx*sn + dy*c;
+      k.t.pin.x = +Math.min(1, Math.max(0, X*ppm(mv.p)/W())).toFixed(5); k.t.pin.y = +Math.min(1, Math.max(0, Y*ppm(mv.p)/H())).toFixed(5); k.t.pin.r = (((k.r0 + da)%360)+360)%360; } };
+  const saveKids = G => { if (!G || !G.kids) return; for (const k of G.kids) { delete k.t.pin.auto; rehome(k.t); saveEnt(k.t); } };
+  // ---- the room in 3D: the same items, spots, turns, sizes and colours; tap an item, then drag it or turn it ----
+  const roomEnts = rc => { const all = others2().map(o => entOf(o.e.key)).filter(q => q && q.pin && q.kind!=="cur").map(q => ({q, e:q.kind==="arc" ? q.a : arcEntry(entRec(q)), pin:q.pin}));
+    if (cur && hasMarks(cur) && cur.loc.p===mv.p && !mv.roomOnly) { const q = entOf(cur.key); if (q && q.pin) all.push({q, e:arcEntry(cur), pin:q.pin}); }
+    return all.filter(o => roomAtPt(mv.p, o.pin.x, o.pin.y)===rc); };
+  async function room3d(){
+    const rc = mv.picked || (cur && roomCode(cur.roomNo)) || (cw ? roomAtPt(mv.p, ...toWorld(cw/2, ch/2)) : ""), b = rc && BOUNDS[rc];
+    if (!b || b.p!==mv.p) return toast("Tap inside a room first, then 3D.");
+    status.textContent = "Opening "+roomLabel(rc)+" in 3D…"; await loadShapes();
+    if (!window.THREE) await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "lib/three.min.js"; sc.onload = ok; sc.onerror = no; document.head.append(sc); }).catch(() => {});
+    if (!window.THREE) { status.textContent = ""; return toast("The 3D view could not open. Try again when you have signal."); }
+    status.textContent = ""; const T = THREE;
+    // colours read from the item photos (once); items with no photo can have their colour picked
+    for (const o of roomEnts(rc)) { if (o.q.kind==="arc") continue; const r = entRec(o.q); if (r.col || !(r.photos||[]).length) continue; const c = await colourFromPhoto(r); if (c) { r.col = c; r.colFrom = "photo"; saveEnt(o.q); } }
+    const title = el("b",{text:roomLabel(rc)+" in 3D"}), info = el("div",{class:"v3info",text:"Tap an item to select it. Drag it to move it; turn it with the buttons or two fingers. Drag anywhere else to look around; pinch or scroll to zoom."});
+    const cvs = el("div",{class:"v3cv"}), bar = el("div",{class:"v3bar",hidden:true}), pal = el("div",{class:"v3pal",hidden:true});
+    const ov = el("div",{class:"v3d"}, el("div",{class:"v3top"}, title, el("button",{type:"button",class:"btn",text:"Back to the plan",onclick:()=>close3()})), cvs, el("div",{class:"v3foot"}, pal, bar, info));
+    document.body.append(ov);
+    const ren = new T.WebGLRenderer({antialias:true}); ren.setPixelRatio(Math.min(2, devicePixelRatio)); ren.shadowMap.enabled = true; cvs.append(ren.domElement);
+    const cam = new T.PerspectiveCamera(40, 1, 0.05, 100), ray = new T.Raycaster(), down = new T.Raycaster(), v2 = new T.Vector2(), floor = new T.Plane(new T.Vector3(0,1,0), 0), fp = new T.Vector3();
+    const poly = b.pts.map(([x, y]) => mmOf({x, y}).map(v => v/1000)), xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+    const cx = (Math.min(...xs)+Math.max(...xs))/2, cz = (Math.min(...ys)+Math.max(...ys))/2, span = Math.max(Math.max(...xs)-Math.min(...xs), Math.max(...ys)-Math.min(...ys));
+    const ctr = new T.Vector3(cx, 0.6, cz); let yaw = 0.9, pitch = 0.85, dist = span*1.7+2.5, scene = null, meshes = [], sel3 = null, live = true;
+    const M = pin => mmOf(pin).map(v => v/1000), toPin = (X, Z) => [+Math.min(1, Math.max(0, X*1000*ppm(mv.p)/W())).toFixed(5), +Math.min(1, Math.max(0, Z*1000*ppm(mv.p)/H())).toFixed(5)];
+    const mk = o => { const s = itemSize(o.e), pr = s.pr, col = itemCol(o.e); let g;
+      if (pr) { const kx = s.w/pr.w, ky = s.d/pr.d, kz = s.h/pr.h, p = new Float32Array(pr.v.length);
+        for (let i=0; i<pr.v.length; i+=3) { p[i] = (pr.v[i]-pr.w/2)*kx/1000; p[i+1] = pr.v[i+2]*kz/1000; p[i+2] = -(pr.v[i+1]-pr.d/2)*ky/1000; }
+        g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(p, 3)); g.setIndex(pr.f); g.computeVertexNormals(); }
+      else { g = new T.BoxGeometry(s.w/1000, s.h/1000, s.d/1000); g.translate(0, s.h/2000, 0); }
+      const m = new T.Mesh(g, new T.MeshLambertMaterial({color:col, side:T.DoubleSide})); m.castShadow = m.receiveShadow = true; m.userData.o = o; m.userData.s = s;
+      if (sel3 && sel3.q.key===o.q.key) m.material.emissive = new T.Color(0x3d2c00); return m; };
+    const ORD = o => /BASKET|TRAY/i.test(o.e.icsName||o.e.name) ? 3 : KIND_TOP.test(o.e.icsName||o.e.name) || /PUMP/i.test(o.e.icsName||o.e.name) ? 2 : 1;
+    function build(){ scene = new T.Scene(); scene.background = new T.Color(0xeef1ef); meshes = [];
+      scene.add(new T.HemisphereLight(0xffffff, 0xa0a8a4, 0.85)); const sun = new T.DirectionalLight(0xffffff, 0.7); sun.position.set(cx-5, 9, cz+3); sun.target.position.set(cx, 0, cz); scene.add(sun.target);
+      sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, {left:-span, right:span, top:span, bottom:-span}); scene.add(sun);
+      const sh = new T.Shape(); poly.forEach((p, i) => i ? sh.lineTo(p[0], -p[1]) : sh.moveTo(p[0], -p[1])); const fl = new T.Mesh(new T.ShapeGeometry(sh), new T.MeshLambertMaterial({color:0xcfd6d2})); fl.rotation.x = -Math.PI/2; fl.receiveShadow = true; scene.add(fl);
+      for (let i=0; i<poly.length; i++) { const a = poly[i], c = poly[(i+1)%poly.length], l = Math.hypot(c[0]-a[0], c[1]-a[1]), w = new T.Mesh(new T.BoxGeometry(l, 0.2, 0.08), new T.MeshLambertMaterial({color:0x7d8783}));   // walls only 0.2 m high: just to see where the room ends
+        w.position.set((a[0]+c[0])/2, 0.1, (a[1]+c[1])/2); w.rotation.y = -Math.atan2(c[1]-a[1], c[0]-a[0]); scene.add(w); }
+      const items = roomEnts(rc), hostOf = new Map(), slot = new Map();
+      for (const h of items) for (const k of kidsOf(h, items, mmOf)) if (!hostOf.has(k.q.key)) hostOf.set(k.q.key, h);
+      for (const o of items.sort((a, c) => ORD(a)-ORD(c))) { const m = mk(o), [X, Z] = M(o.pin), n = String(o.e.icsName || o.e.name || ""), h = hostOf.get(o.q.key), hm = h && meshes.find(q => q.userData.o===h);
+        m.position.set(X, 0, Z); m.rotation.y = -(o.pin.r||0)*Math.PI/180; scene.add(m); scene.updateMatrixWorld(true);
+        if (hm && /BASKET|TRAY/i.test(n) && /SHELV|BOOKCASE|TROLLEY|CART/i.test(kindOf(h.e))) {   // in a shelf: on the next free shelf
+          const [hx, hz] = M(h.pin), lv = []; down.set(new T.Vector3(hx, 3, hz), new T.Vector3(0, -1, 0)); const hs = hm.userData.s;
+          for (const x of down.intersectObject(hm)) if (x.face && x.face.normal.y > 0.9 && x.point.y > 0.05 && x.point.y < hs.h/1000-0.05 && !lv.some(q => Math.abs(q-x.point.y) < 0.08)) lv.push(x.point.y);
+          lv.sort((a, c) => a-c); const i = slot.get(h) || 0; slot.set(h, i+1); m.position.set(hx, (lv.length ? lv[Math.min(i, lv.length-1)] : 0.4)+0.005, hz); m.rotation.y = -(h.pin.r||0)*Math.PI/180; }
+        else if (hm && /PUMP/i.test(n) && /IV STAND|IV POLE/i.test(kindOf(h.e))) { const [hx, hz] = M(h.pin); m.position.set(hx+0.06, 1.05, hz); }
+        else if (hm) { down.set(new T.Vector3(X, 3, Z), new T.Vector3(0, -1, 0)); const hit = down.intersectObject(hm)[0]; if (hit && !SEAT_PED.test(n)) m.position.y = hit.point.y; }
+        else if (/WHITEBOARD(?!: mobile)|NOTICEBOARD|CLOCK|DISPENSER|HOLDER|MIRROR|BRACKET|HOOK/i.test(n)) m.position.y = 0.9;
+        meshes.push(m); scene.updateMatrixWorld(true); }
+      size3(); }
+    const size3 = () => { const w = cvs.clientWidth, h = cvs.clientHeight; cam.aspect = w/Math.max(1, h); cam.updateProjectionMatrix(); ren.setSize(w, h); };
+    const nameOf = o => String(o.e.icsName || o.e.name || "Item").split(",")[0];
+    function showBar(){ if (!sel3) { bar.hidden = true; pal.hidden = true; return; } const r = sel3.q.kind==="arc" ? sel3.q.a : entRec(sel3.q), s = itemSize(sel3.e), sw = el("span",{class:"v3sw",style:"background:"+itemCol(sel3.e)});
+      const from = r.colFrom==="photo" ? "colour from its photo" : r.col ? "colour picked" : (r.photos||[]).length ? "colour for its kind" : "no photo: pick its colour";
+      bar.replaceChildren(el("div",{class:"grow"}, el("b",{text:nameOf(sel3)}), el("small",{text:"Turned "+Math.round(sel3.pin.r||0)+"°. "+Math.round(Math.max(s.w, s.d))+" × "+Math.round(Math.min(s.w, s.d))+" × "+Math.round(s.h)+" mm"+(s.pr ? " (AusHFG shape)" : "")+". "+from[0].toUpperCase()+from.slice(1)+"."})),
+        el("button",{type:"button",class:"mtool",onclick:()=>turn3(-15)}, el("span",{text:"⟲"}), el("span",{text:"15°"})), el("button",{type:"button",class:"mtool",onclick:()=>turn3(15)}, el("span",{text:"⟳"}), el("span",{text:"15°"})),
+        el("button",{type:"button",class:"mtool",onclick:()=>turn3(90)}, el("span",{text:"↻"}), el("span",{text:"90°"})),
+        el("button",{type:"button",class:"mtool",onclick:()=>{ pal.hidden = !pal.hidden; if (!pal.hidden) palette(); }}, sw, el("span",{text:"Colour"})),
+        el("button",{type:"button",class:"mtool",onclick:()=>{ sel3 = null; showBar(); build(); }}, el("span",{text:"✓"}), el("span",{text:"Done"})));
+      bar.hidden = false; }
+    function setCol(c, how){ const r = sel3.q.kind==="arc" ? sel3.q.a : entRec(sel3.q); if (c) { r.col = c; r.colFrom = how; } else { delete r.col; delete r.colFrom; } sel3.e.col = r.col || ""; saveEnt(sel3.q); pal.hidden = true; build(); showBar(); }
+    function palette(){ const r = sel3.q.kind==="arc" ? sel3.q.a : entRec(sel3.q), C = ["#f4f4f2","#d7d9da","#9a9fa3","#4a4f53","#1f2224","#e3cfa6","#c49a63","#8a5a32","#2f5d8a","#2f7a55","#b5372f","#e0b021","#6b4f8a"];
+      const inp = el("input",{type:"color",value:/^#[0-9a-f]{6}$/i.test(r.col||"") ? r.col : "#b7a98f","aria-label":"Pick any colour",onchange:e=>setCol(e.target.value, "chosen")});
+      pal.replaceChildren(el("div",{class:"cap",text:"Colour of "+nameOf(sel3)}), el("div",{class:"v3sws"}, ...C.map(c => el("button",{type:"button",class:"v3sw big",style:"background:"+c,"aria-label":"Colour "+c,onclick:()=>setCol(c, "chosen")})), el("label",{class:"v3any"}, inp, el("span",{text:"Any colour"}))),
+        el("div",{style:"display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"}, (r.photos||[]).length ? el("button",{type:"button",class:"btn",text:"Use the colour in its photo",onclick:async()=>{ const c = await colourFromPhoto(r); if (c) setCol(c, "photo"); else toast("Could not read a colour from the photo."); }}) : "",
+          el("button",{type:"button",class:"btn",text:"Plain colour for its kind",onclick:()=>setCol("", "")}))); }
+    const meshOf = key => meshes.find(m => m.userData.o.q.key===key);
+    const turn3 = da => { if (!sel3) return; const G = {hx0:sel3.pin.x, hy0:sel3.pin.y, kids:kidsFor(sel3.q)}; let r = (((sel3.pin.r||0) + da)%360+360)%360; for (const q of [0,90,180,270,360]) if (Math.abs(r-q) < 5) r = q%360;
+      const d = r - (sel3.pin.r||0); sel3.pin.r = r; turnKids(G, sel3.pin, d); saveEnt(sel3.q); saveKids(G); build(); showBar(); };
+    const at = (x, y) => { const r = ren.domElement.getBoundingClientRect(); v2.set((x-r.left)/r.width*2-1, -(y-r.top)/r.height*2+1); ray.setFromCamera(v2, cam); return ray; };
+    const P = new Map(); let last = null, pin = 0, moved = false, drag = null, tw = null;
+    const D = ren.domElement; D.style.touchAction = "none";
+    D.addEventListener("pointerdown", e => { P.set(e.pointerId, [e.clientX, e.clientY]); last = [e.clientX, e.clientY]; moved = false; try { D.setPointerCapture(e.pointerId); } catch(x) {}
+      if (P.size===2) { drag = null; if (sel3) { const [a, c] = [...P.values()]; tw = {a0:Math.atan2(c[1]-a[1], c[0]-a[0])*180/Math.PI, r0:sel3.pin.r||0, G:{hx0:sel3.pin.x, hy0:sel3.pin.y, kids:kidsFor(sel3.q)}}; } return; }
+      const hs = at(e.clientX, e.clientY).intersectObjects(meshes), h = sel3 && hs.find(x => x.object.userData.o.q.key===sel3.q.key);   // the selected item wins over what sits on it
+      if (h && ray.ray.intersectPlane(floor, fp)) { const [X, Z] = M(sel3.pin); drag = {dx:X-fp.x, dz:Z-fp.z, hx0:sel3.pin.x, hy0:sel3.pin.y, kids:kidsFor(sel3.q)}; } });
+    D.addEventListener("pointermove", e => { if (!P.has(e.pointerId)) return; P.set(e.pointerId, [e.clientX, e.clientY]);
+      if (P.size===2) { const [a, c] = [...P.values()]; moved = true;
+        if (tw) { let r = ((tw.r0 + Math.atan2(c[1]-a[1], c[0]-a[0])*180/Math.PI - tw.a0)%360+360)%360; for (const q of [0,90,180,270,360]) if (Math.abs(r-q) < 5) r = q%360;
+          sel3.pin.r = Math.round(r); turnKids(tw.G, sel3.pin, sel3.pin.r - tw.r0); const m = meshOf(sel3.q.key); if (m) m.rotation.y = -sel3.pin.r*Math.PI/180; return; }
+        const d = Math.hypot(a[0]-c[0], a[1]-c[1]); if (pin) dist = Math.min(40, Math.max(1.2, dist*pin/d)); pin = d; return; }
+      if (!last) return; const dx = e.clientX-last[0], dy = e.clientY-last[1]; if (Math.abs(dx)+Math.abs(dy) > 3) moved = true; last = [e.clientX, e.clientY];
+      if (drag) { if (!at(e.clientX, e.clientY).ray.intersectPlane(floor, fp)) return; const [nx, ny] = toPin(fp.x+drag.dx, fp.z+drag.dz), ddx = nx-drag.hx0, ddy = ny-drag.hy0;
+        sel3.pin.x = nx; sel3.pin.y = ny; for (const k of drag.kids) { k.t.pin.x = +(k.x0+ddx).toFixed(5); k.t.pin.y = +(k.y0+ddy).toFixed(5); }
+        const [X0, Z0] = M({x:drag.hx0, y:drag.hy0}), [X1, Z1] = M(sel3.pin);
+        for (const q of [sel3.q, ...drag.kids.map(k => k.t)]) { const m = meshOf(q.key); if (m) { const p0 = m.userData.p0 || (m.userData.p0 = m.position.clone()); m.position.x = p0.x + X1-X0; m.position.z = p0.z + Z1-Z0; } }
+        return; }
+      yaw -= dx*0.008; pitch = Math.min(1.55, Math.max(0.12, pitch + dy*0.006)); });
+    const up = e => { P.delete(e.pointerId); if (P.size<2) { pin = 0; if (tw) { const G = tw.G; tw = null; saveEnt(sel3.q); saveKids(G); build(); showBar(); return; } } if (P.size) return;
+      const was = drag; drag = null; last = null;
+      if (moved) { if (was) { delete sel3.pin.auto; const to = rehome(sel3.q); saveEnt(sel3.q); saveKids(was); if (to) { renderList(); toast("Moved to "+roomLabel(to)+"."); } build(); showBar(); } return; }
+      const h = at(e.clientX, e.clientY).intersectObjects(meshes)[0]; sel3 = h ? h.object.userData.o : null; build(); showBar(); };
+    D.addEventListener("pointerup", up); D.addEventListener("pointercancel", e => { P.delete(e.pointerId); drag = null; tw = null; });
+    D.addEventListener("wheel", e => { e.preventDefault(); dist = Math.min(40, Math.max(1.2, dist*(1+e.deltaY*0.001))); }, {passive:false});
+    const onRs = () => size3(); addEventListener("resize", onRs); const ro = window.ResizeObserver ? new ResizeObserver(onRs) : null; if (ro) ro.observe(cvs);
+    function close3(){ live = false; removeEventListener("resize", onRs); if (ro) ro.disconnect(); ren.dispose(); ov.remove(); draw(); showSel(); }
+    build(); (function loop(){ if (!live) return; cam.position.set(ctr.x+dist*Math.sin(yaw)*Math.cos(pitch), ctr.y+dist*Math.sin(pitch), ctr.z+dist*Math.cos(yaw)*Math.cos(pitch)); cam.lookAt(ctr); if (scene) ren.render(scene, cam); requestAnimationFrame(loop); })();
+    window.__v3 = {get sel(){ return sel3; }, meshes:() => meshes, cam, ren, setView:(y, p, d) => { yaw = y; pitch = p; dist = d; }, at, close:close3};
+  }
   const saveEnt = t => { if (t.kind==="cur") return changed();
     if (t.kind==="rec") { t.r.updatedAt = new Date().toISOString(); Store.put(t.r).catch(() => toast("Could not save that. Try again.")); }
     else { t.a.at = new Date().toISOString(); Store.setKV("marksArc", MV_ARC).catch(() => {}); } };
@@ -2307,10 +2478,11 @@ function renderMap(form){
   const pts = new Map(); let g = null, stroke = null, lastTap = 0;
   cv.addEventListener("pointerdown", e => { try { cv.setPointerCapture(e.pointerId); } catch(x) {} pts.set(e.pointerId, [vx(e), vy(e)]);
     if (pts.size===1) { g = {x:vx(e), y:vy(e), tx:mv.tx, ty:mv.ty, t:Date.now(), moved:0}; stroke = null;
-      const h = mv.tool!=="draw" ? tapHit(vx(e), vy(e)) : null;
+      let h = mv.tool!=="draw" ? tapHit(vx(e), vy(e)) : null;
+      if (h && h.e && mv.sel && h.e.key!==mv.sel) { const hs = hits.find(q => q.e && q.e.key===mv.sel && Math.hypot(q.x-vx(e), q.y-vy(e)) <= q.r+4); if (hs) h = hs; }   // the selected item wins over what sits on it
       if (!h && mv.tool==="move") { const gg = g, at = toWorld(vx(e), vy(e)); gg.lp = setTimeout(() => { if (g===gg && gg.moved<10 && pts.size===1) { gg.lpFired = true; try { navigator.vibrate && navigator.vibrate(25); } catch(x) {} roomDoneSheet(at); } }, 650); }
-      if (h && h.rot) { const t = entOf(h.rot.key); if (t && t.pin) { g.rot = t; g.cx = h.x; g.cy = h.y; } }
-      if (!g.rot && h && h.e) { const t = entOf(h.e.key); if (t && t.pin) { g.drag = t.pin; g.ent = t; g.hit = h; } }
+      if (h && h.rot) { const t = entOf(h.rot.key); if (t && t.pin) { g.rot = t; g.cx = h.x; g.cy = h.y; g.r0 = t.pin.r||0; g.hx0 = t.pin.x; g.hy0 = t.pin.y; g.kids = kidsFor(t); } }
+      if (!g.rot && h && h.e) { const t = entOf(h.e.key); if (t && t.pin) { g.drag = t.pin; g.ent = t; g.hit = h; g.hx0 = t.pin.x; g.hy0 = t.pin.y; if (!(mv.multi && mv.multi.size>1)) g.kids = kidsFor(t); } }
       const groupOf = keys => keys.map(entOf).filter(t => t && t.pin).map(t => ({t, x0:t.pin.x, y0:t.pin.y}));
       if (!g.rot && g.drag && mv.multi && mv.multi.size>1 && mv.multi.has(g.ent.key) && !(e.ctrlKey||e.metaKey||e.shiftKey)) g.group = groupOf([...mv.multi]);
       if (!g.rot && !g.drag && h && h.fan) { g.group = groupOf(h.fan); g.stack = h; }   // press on a stack and drag: the whole stack moves
@@ -2318,8 +2490,8 @@ function renderMap(form){
       if (!g.rot && !g.drag && mv.tool==="draw") stroke = [toWorld(vx(e), vy(e))]; }
     else if (pts.size===2) { stroke = null; const [a,b] = [...pts.values()], mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
       const t = mv.sel && entOf(mv.sel), sx = t && t.pin ? mv.tx+t.pin.x*W()*mv.k : 0, sy = t && t.pin ? mv.ty+t.pin.y*H()*mv.k : 0;
-      if (false)   // two fingers always zoom the plan (turning items is gone)
-        g = {twist:true, ent:t, a0:Math.atan2(b[1]-a[1], b[0]-a[0]), r0:t.pin.r||0, d0:Math.hypot(b[0]-a[0], b[1]-a[1])||1, s0:t.pin.s||1, moved:99};
+      if (t && t.pin && Math.hypot(mx-sx, my-sy) < 110)   // two fingers on the selected item turn it (like a sticker); elsewhere they zoom the plan
+        g = {twist:true, ent:t, a0:Math.atan2(b[1]-a[1], b[0]-a[0]), r0:t.pin.r||0, d0:Math.hypot(b[0]-a[0], b[1]-a[1])||1, s0:t.pin.s||1, moved:99, hx0:t.pin.x, hy0:t.pin.y, kids:kidsFor(t)};
       else g = {pinch:true, d:Math.hypot(a[0]-b[0],a[1]-b[1]), mx, my, k:mv.k, tx:mv.tx, ty:mv.ty, moved:99}; }
     draw(); });
   // whole plan, with a mouse: the room under the pointer is outlined; click to work in it
@@ -2335,14 +2507,14 @@ function renderMap(form){
   cv.addEventListener("pointerleave", () => { hoverTip.hidden = true; if (mv.hover) { mv.hover = ""; draw(); } });
   cv.addEventListener("pointermove", e => { if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [vx(e), vy(e)]);
     if (g.twist && pts.size>=2) { const [a,b] = [...pts.values()]; let deg = g.r0 + (Math.atan2(b[1]-a[1], b[0]-a[0]) - g.a0)*180/Math.PI; deg = ((deg%360)+360)%360;
-      const snap = Math.round(deg/45)*45; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg);
+      const snap = Math.round(deg/90)*90; g.ent.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); turnKids(g, g.ent.pin, g.ent.pin.r - g.r0);
       // pinching on the item makes it bigger or smaller (snaps back to its true size near 100%)
       status.textContent = "Turned to "+g.ent.pin.r+"°"; return draw(); }
     if (g.pinch && pts.size>=2) { const [a,b] = [...pts.values()], d = Math.hypot(a[0]-b[0],a[1]-b[1]), mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
       mv.k = g.k*d/g.d; const wx = (g.mx-g.tx)/g.k, wy = (g.my-g.ty)/g.k; mv.tx = mx - wx*mv.k; mv.ty = my - wy*mv.k; clampView(); return draw(); }
     const dx = vx(e)-g.x, dy = vy(e)-g.y; g.moved = Math.max(g.moved, Math.hypot(dx,dy));
     if (g.rot) { const sx = mv.tx+g.rot.pin.x*W()*mv.k, sy = mv.ty+g.rot.pin.y*H()*mv.k; let deg = Math.atan2(vx(e)-sx, -(vy(e)-sy))*180/Math.PI; deg = (deg+360)%360;
-      const snap = Math.round(deg/45)*45; g.rot.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); status.textContent = "Turned to "+g.rot.pin.r+"°"; return draw(); }
+      const snap = Math.round(deg/90)*90; g.rot.pin.r = Math.abs(deg-snap) < 6 ? snap%360 : Math.round(deg); turnKids(g, g.rot.pin, g.rot.pin.r - g.r0); status.textContent = "Turned to "+g.rot.pin.r+"°"; return draw(); }
     if (g.group && g.moved>4) { const [wx, wy] = toWorld(vx(e), vy(e)), ddx = wx-g.w0[0], ddy = wy-g.w0[1]; let kept = false;
       for (const q of g.group) { let x = q.x0+ddx, y = q.y0+ddy; const b = mv.whole ? null : BOUNDS[roomOfKey(q.t.key)];
         if (b && b.p===mv.p) { const c = clampIn(b, x, y); if (c) { [x,y] = c; kept = true; } }
@@ -2350,15 +2522,17 @@ function renderMap(form){
       status.textContent = "Moving "+g.group.length+" items together"+(kept ? ", kept inside their room." : "."); return draw(); }
     if (g.drag && g.moved>4) { let [x,y] = toWorld(vx(e), vy(e)); const rm = roomOfKey(g.ent.key), b = mv.whole ? null : BOUNDS[rm];
       if (b && b.p===mv.p) { const q = clampIn(b, x, y); if (q) { [x,y] = q; status.textContent = "Kept inside "+rm+". Change the room number to move it to another room."; } }
-      g.drag.x = +Math.min(1,Math.max(0,x)).toFixed(5); g.drag.y = +Math.min(1,Math.max(0,y)).toFixed(5); mv.sel = g.ent.key; return draw(); }
+      g.drag.x = +Math.min(1,Math.max(0,x)).toFixed(5); g.drag.y = +Math.min(1,Math.max(0,y)).toFixed(5); mv.sel = g.ent.key;
+      if (g.kids) for (const k of g.kids) { k.t.pin.x = +Math.min(1,Math.max(0,k.x0 + g.drag.x - g.hx0)).toFixed(5); k.t.pin.y = +Math.min(1,Math.max(0,k.y0 + g.drag.y - g.hy0)).toFixed(5); }
+      return draw(); }
     if (g.drag) return;
     if (stroke) { const p = toWorld(vx(e), vy(e)), q = stroke[stroke.length-1]; if (Math.hypot((p[0]-q[0])*W()*mv.k, (p[1]-q[1])*H()*mv.k) > 3) stroke.push(p); return draw(); }
     if (mv.tool!=="pin" || g.moved>10) { mv.tx = g.tx+dx; mv.ty = g.ty+dy; clampView(); draw(); } });
   const up = async e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (g && g.lp) clearTimeout(g.lp); if (g && g.lpFired) { g = null; return draw(); }
-    if (pts.size) { if (g && g.twist) { saveEnt(g.ent); showSel(); } if (g && (g.pinch || g.twist)) g = null; return; }
-    const G = g; g = null; if (!G || G.pinch || G.twist) { stroke = null; if (G && G.twist) { saveEnt(G.ent); showSel(); } return draw(); }
+    if (pts.size) { if (g && g.twist) { saveEnt(g.ent); saveKids(g); showSel(); } if (g && (g.pinch || g.twist)) g = null; return; }
+    const G = g; g = null; if (!G || G.pinch || G.twist) { stroke = null; if (G && G.twist) { saveEnt(G.ent); saveKids(G); showSel(); } return draw(); }
     const tap = G.moved<10 && Date.now()-G.t<600;
-    if (G.rot) { saveEnt(G.rot); showSel(); return draw(); }
+    if (G.rot) { saveEnt(G.rot); saveKids(G); showSel(); return draw(); }
     if (G.group && G.moved>4) { const tos = new Set(); for (const q of G.group) { delete q.t.pin.auto; const to = rehome(q.t); if (to) tos.add(to); saveEnt(q.t); } if (tos.size) { renderList(); setTimeout(() => status.textContent = G.group.length+" items moved to "+[...tos].map(roomLabel).join(", ")+".", 0); } try { navigator.vibrate && navigator.vibrate(15); } catch(x) {}
       status.textContent = G.group.length+" items moved together."; mv.fan = null; return draw(); }
     // Ctrl + click (computer) or "Select more" (phone): add an item to the selection, or take it away
@@ -2368,7 +2542,7 @@ function renderMap(form){
       mv.sel = mv.multi.size ? [...mv.multi][mv.multi.size-1] : null; if (mv.multi.size<2 && !mv.pick) mv.multi = null;
       status.textContent = (mv.multi ? mv.multi.size : 1)+" selected. Drag any one of them to move them all."; showSel(); return draw(); }
     if (G.drag && G.moved<=4 && mv.multi && !G.group) { mv.multi = null; mv.pick = false; }
-    if (G.drag) { if (G.moved>4) { delete G.drag.auto; if (G.ent.kind==="cur") changed("Moved. Drag it again to move it more."); else { const to = rehome(G.ent); saveEnt(G.ent); if (to) { renderList(); status.textContent = "Moved to "+roomLabel(to)+"."; } }
+    if (G.drag) { if (G.moved>4) { delete G.drag.auto; saveKids(G); if (G.ent.kind==="cur") changed("Moved. Drag it again to move it more."); else { const to = rehome(G.ent); saveEnt(G.ent); if (to) { renderList(); status.textContent = "Moved to "+roomLabel(to)+"."; } }
         try { navigator.vibrate && navigator.vibrate(15); } catch(x) {} }
       else if (G.hit && G.hit.fan) { mv.fan = new Set(G.hit.fan); status.textContent = G.hit.fan.length+" assets at this spot. Tap one to select it, or tap the middle to close."; }
       mv.sel = G.ent.key; showSel(); return draw(); }
@@ -2746,7 +2920,7 @@ const timeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>
 const lists = {};
 /* The lists are built into the app in encrypted form (data.bin). An access code, normally delivered inside an
    invitation link, unlocks them once; after that they are kept on the phone. Nothing in the app can change them. */
-const PACK_VERSION = "2026-12-10-1054";
+const PACK_VERSION = "2026-12-10-1324";
 const cleanCode = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const savedCode = () => { try { return localStorage.getItem(NS+"code")||""; } catch(e) { return ""; } };
 async function fetchPack(code, fresh){
@@ -3333,14 +3507,17 @@ function fieldNode(k){
     const out = el("div",{class:"dimout",role:"status"});
     const show = () => { out.replaceChildren(el("span",{text:"Item dimensions (made for you)"}), el("b",{text:cur[k] || "Type the sizes above"})); out.classList.toggle("empty", !cur[k]); };
     const near = el("div",{class:"sugg dimsugg"});
-    const suggest = () => { near.replaceChildren(); if (k!=="dims" || !F.icsName) return; const hits = sizeMatches(val, cur.icsName); if (!hits.length) return;
+    const suggest = () => { near.replaceChildren(); if (k!=="dims" || !F.icsName) return;
+      const own = [+val.w||0, +val.d||0, +val.h||0], std = stdDims(cur);   // only a little off the item's standard size (ICS 1.11 name or AusHFG model): it stays the same item
+      if (cur.icsName && !cur.notIcs && dimsClose(own, std)) { near.append(el("div",{class:"cap",text:"Close to the standard size of this item ("+std.filter(Boolean).join(" × ")+" mm), so it stays as it is."})); return; }
+      const hits = sizeMatches(val, cur.icsName); if (!hits.length) return;
       near.append(el("div",{class:"cap",text:"dRofus items close to this size. Pick one only if it matches the photo:"}));
       for (const h of hits) { const b = el("button",{type:"button",class:"sizeb","aria-pressed":cur.icsName===h.o.n?"true":"false",onclick:()=>{ pickItem("icsName", h.o); toast("dRofus item set to "+h.o.n); }});
         const art = el("span",{class:"sizeart"}); art.innerHTML = artFor(h.o.n); b.append(art, el("span",{text:h.o.n})); near.append(b); } };
     const write = () => { const t = [["w","W"],["d","D"],["h","H"]].filter(([a]) => val[a]).map(([a,b]) => val[a]+" "+b).join(" x "); set(t ? t+" mm" : ""); show(); suggest(); };
     const row = (a, label) => { const i = el("input",{id:a==="w"?id:id+"-"+a,type:"text",inputmode:"numeric",pattern:"[0-9]*",autocomplete:"off",value:val[a],"aria-label":label+" in millimetres",oninput:e=>{ val[a] = e.target.value.replace(/[^\d.]/g,""); if (e.target.value!==val[a]) e.target.value = val[a]; write(); }});
       return el("label",{class:"dimrow"}, el("span",{class:"dl",text:label}), i, el("span",{class:"du",text:"mm"})); };
-    ctl = el("div",{class:"dims"}, row("w","Width"), row("d","Depth"), row("h","Height"), out, near); show(); suggest();
+    ctl = el("div",{class:"dims"}, row("w","Width"), row("d","Depth"), row("h","Height"), out, near); show(); suggest(); if (!SHAPES) loadShapes().then(() => { if (near.isConnected) suggest(); });
   } else if (f.type==="textarea") {
     ctl = el("textarea",{id,maxlength:f.max,oninput:e=>set(e.target.value)}); ctl.value = cur[k]||"";
   } else if (f.type==="pick") {
